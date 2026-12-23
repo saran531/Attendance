@@ -221,18 +221,27 @@ async function route(req, res) {
     const b = await body(req, p === '/api/act' ? 30e6 : 1e6);
     if (p === '/api/setup') {
       if (Object.keys(D().users).length) return send(req, res, 409, { error: 'Already set up.' });
+      // Optional bootstrap secret: if SETUP_TOKEN is set in the environment, require it during first-time setup.
+      if (ENV.SETUP_TOKEN) {
+        const provided = String(req.headers['x-setup-token'] || b.setupToken || '').trim();
+        if (!safeEq(provided, String(ENV.SETUP_TOKEN).trim())) return send(req, res, 403, { error: 'Valid setup token required to create the first administrator.' });
+      }
       const un = str(b.username, 30); need(/^[A-Za-z0-9._-]{2,30}$/.test(un), 'Username: 2–30 letters, numbers, dot, dash or underscore.'); const e = A.pwCheck(b.password); need(!e, e); need(str(b.name, 60), 'Enter your name.');
       const region = str(b.region, 40), tz = b.tz || CU.hostTz(); need(region, 'Enter the name of your main location (for example your office or city).'); need(U.validTz(tz), 'Unknown time zone.'); need(!b.email || U.isEmail(str(b.email, 80)), 'That email address is not valid.');
-      D().settings.org = str(b.org, 80); D().settings.tz = tz; D().settings.locs[region] = { start: '', grace: null, tz, company: '' };
       const u = { id: U.uidNew('u'), name: str(b.name, 60), username: un, empId: '', dept: '', title: '', region, shift: '', role: 'admin', manager: '', email: str(b.email, 80), active: true, created: Date.now() };
       await A.setPw(u, b.password); u.joinDate = C.todayOf(u.id);
-      X.txImmediate(() => {
+      const conflict = X.txImmediate(() => {
+        // Re-check inside exclusive SQLite transaction to prevent simultaneous first-admin creation.
+        if (Object.keys(D().users).length > 0 || X.db.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0) return true;
+        D().settings.org = str(b.org, 80); D().settings.tz = tz; D().settings.locs[region] = { start: '', grace: null, tz, company: '' };
         D().users[u.id] = u;
         X.repos.settings.saveScalarSettings({ org: D().settings.org, tz: D().settings.tz }, D().v);
         X.repos.settings.saveLocations(D().settings.locs);
         X.repos.users.upsertUser(u);
         X.audit(u.id, 'App set up', D().settings.org);
+        return false;
       });
+      if (conflict) return send(req, res, 409, { error: 'Already set up.' });
       return send(req, res, 200, { ok: true }, null, { 'Set-Cookie': sessCookie(req, u.id) });
     }
     if (p === '/api/login' || p === '/api/quick') {
