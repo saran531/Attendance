@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+
+# Environment files & credentials (never commit secrets)
+.env
+.env.local
+.env.*.local
+.env.*
+!.env.example
+
+# SQLite databases, WAL, SHM & journals
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+database/*.db
+database/*.db-wal
+database/*.db-shm
+database/*.db-journal
+
+# Runtime data, legacy JSON stores, backups & uploaded private files
+data/
+data/db.json
+data/sessions.json
+data/backups/
+data/photos/
+data/certs/
+data/docs/
+*.enc
+*.bak
+
+# Generated exports & logs
+*.log
+*.csv
+exports/
+logs/
+
+# Temporary test outputs, Playwright artifacts & screenshots
+tmp/
+temp/
+test-results/
+playwright-report/
+screenshots/
+*.png
+!public/**/*.png
+
+# OS & editor files
+.DS_Store
+Thumbs.db

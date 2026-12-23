@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Attendance</title>
+<style>
+:root{color-scheme:light;--bg:#ffffff;--panel:#f6f7f9;--ink:#111827;--head:#111827;--mute:#5b6472;--line:#e3e6eb;--solid:#1F2937;--blue:#2563EB;--green:#18794e;--amber:#a35200;--red:#b42318}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0b0f17;--panel:#151a23;--ink:#e5e7eb;--head:#f3f4f6;--mute:#9ca3af;--line:#262d3a;--solid:#1c2330;--green:#4cc38a;--amber:#f0a245;--red:#f97066}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0b0f17;--panel:#151a23;--ink:#e5e7eb;--head:#f3f4f6;--mute:#9ca3af;--line:#262d3a;--solid:#1c2330;--green:#4cc38a;--amber:#f0a245;--red:#f97066}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Tamil","Noto Sans Devanagari",Arial,sans-serif;overflow-x:clip}
+[hidden]{display:none!important}
+a{color:var(--blue)}
+.band{padding:clamp(18px,3vw,36px) max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:14px}.brand img{max-height:48px;max-width:160px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0;color:var(--head);font-weight:800}
+h2{font-size:20px;margin:0 0 12px;letter-spacing:-.01em}
+h3{font-size:16px;margin:0 0 8px}
+.idbar{display:flex;align-items:center;gap:10px;font-size:15px;flex-wrap:wrap}
+.av{width:38px;height:38px;border-radius:50%;background:var(--solid);color:#fff;display:grid;place-items:center;font-weight:800;border:1px solid var(--line)}
+.role{font-size:12px;font-weight:800;padding:3px 10px;border-radius:99px;background:color-mix(in srgb,var(--blue) 16%,transparent);color:var(--blue)}
+.role.admin{background:var(--solid);color:#fff}.role.manager{background:color-mix(in srgb,var(--green) 18%,transparent);color:var(--green)}
+.tabs,.subtabs{display:flex;gap:4px;overflow-x:auto}
+.tabs{margin-top:14px;border-bottom:1px solid var(--line)}
+.tabs button{flex:none;background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--mute);padding:10px 14px;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--head);border-bottom-color:var(--head)}
+.subtabs{margin:0 0 18px;flex-wrap:wrap}
+.subtabs button{flex:none;background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:99px;padding:6px 14px;min-height:36px;font-size:14px}
+.subtabs button[aria-selected=true]{background:var(--solid);color:#fff;border-color:var(--solid)}
+.pane{margin-top:20px}
+.main{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:20px}
+.clock{background:var(--solid);color:#fff;border:0;display:flex;flex-direction:column;gap:14px}
+.time{font-size:clamp(56px,8vw,84px);font-weight:800;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.date{opacity:.8}
+.state{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:15px;background:rgba(255,255,255,.12);padding:6px 12px;border-radius:99px;align-self:start}
+.dot{width:10px;height:10px;border-radius:50%;background:#9aabbf}.dot.in{background:#4cc38a}.dot.out{background:#9fc3ee}.dot.leave{background:#f0a245}.dot.brk{background:#f0a245}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+label{font-size:13px;color:var(--mute);display:block;margin-bottom:4px}
+label.ck{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-size:15px;margin:0}
+.clock label{color:#fff;opacity:.85}
+select,input,textarea{font:inherit;font-size:16px;padding:9px 10px;border-radius:4px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input[type=checkbox]{width:18px;height:18px;padding:0}
+.clock select,.clock input{border-color:rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#fff}
+.clock option{color:#111827}
+.f{flex:1 1 150px}.f>input,.f>select,.f>textarea{width:100%}
+.w7{width:7em}
+button{font:inherit;font-weight:700;border-radius:4px;border:1px solid transparent;padding:10px 16px;cursor:pointer;min-height:44px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.big{font-size:19px;padding:16px;width:100%;background:#fff;color:#111827}.big.outb{background:#4cc38a;color:#0b2a1b}
+.ghost{background:transparent;border-color:rgba(255,255,255,.35);color:#fff}
+.pri{background:var(--blue);color:#fff}.sec{background:var(--bg);border-color:var(--line);color:var(--ink)}
+.sm{min-height:36px;padding:6px 12px;font-size:14px}
+.ok{background:var(--green);color:#fff}.no{background:var(--bg);border-color:var(--red);color:var(--red)}
+.link{background:none;border:0;padding:0;min-height:0;color:var(--blue);font-weight:700;text-align:left}
+.msg{font-size:14px;min-height:1.4em}.err{color:var(--red)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:12px;margin-top:16px}
+.stat b{display:block;font-size:28px;font-weight:800;color:var(--head);line-height:1.1;font-variant-numeric:tabular-nums}.stat span{font-size:13px;color:var(--mute)}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;align-items:end;height:170px}
+.day{display:flex;flex-direction:column;align-items:center;justify-content:end;height:100%;gap:4px;font-size:13px}
+.bar{width:100%;max-width:46px;background:var(--blue);border-radius:3px 3px 0 0;min-height:3px}
+.bar.today{background:var(--head)}.bar.lv{background:var(--amber)}.bar.none{background:var(--line)}.bar.hol{background:color-mix(in srgb,var(--green) 55%,transparent)}
+.day small{color:var(--mute);white-space:nowrap}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:13px;color:var(--mute);font-weight:600;white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.tag{font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;display:inline-block;white-space:nowrap}
+.t-late{background:color-mix(in srgb,var(--amber) 18%,transparent);color:var(--amber)}
+.t-ok{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
+.t-lv{background:color-mix(in srgb,var(--blue) 16%,transparent);color:var(--blue)}
+.t-no{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
+.t-hol{background:color-mix(in srgb,var(--green) 22%,transparent);color:var(--green)}
+.t-mute{background:var(--line);color:var(--mute)}
+.gate{max-width:460px;margin:40px auto 0}
+.banner{border-left:4px solid var(--amber);background:color-mix(in srgb,var(--amber) 10%,var(--bg));padding:10px 14px;border-radius:4px;font-size:14px;margin-top:14px}
+.empty{color:var(--mute);padding:12px 0}
+.note{color:var(--mute);font-size:13px;margin-top:10px}
+.grid{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+.hello{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px}
+.hello h2{font-size:clamp(24px,3vw,32px);margin:0;letter-spacing:-.02em;color:var(--head)}.hello p{margin:2px 0 0;color:var(--mute)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:12px;margin-top:18px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px 16px}
+.tile b{display:block;font-size:32px;font-weight:800;line-height:1.1;color:var(--head);font-variant-numeric:tabular-nums}
+.tile span{font-size:14px;font-weight:600}.tile small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+.tile.warn b{color:var(--amber)}.tile.bad b{color:var(--red)}.tile.good b{color:var(--green)}
+.dg{display:grid;gap:20px;margin-top:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:820px){.main{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(min-width:860px){.dg{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.dg3{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.cal .h{font-size:12px;color:var(--mute);text-align:center}
+.cell{aspect-ratio:1.25;border-radius:4px;display:flex;align-items:flex-start;justify-content:flex-end;padding:3px 5px;font-size:12px;font-variant-numeric:tabular-nums;background:var(--panel);border:1px solid var(--line);color:var(--mute)}
+.c-present{background:var(--blue);border-color:var(--blue);color:#fff}.c-late{background:var(--amber);border-color:var(--amber);color:#fff}
+.c-leave{background:color-mix(in srgb,var(--amber) 25%,var(--bg));border-color:var(--amber);color:var(--ink)}
+.c-holiday{background:color-mix(in srgb,var(--green) 25%,var(--bg));border-color:var(--green);color:var(--ink)}
+.c-absent{background:color-mix(in srgb,var(--red) 14%,var(--bg));border-color:var(--red);color:var(--red)}
+.c-off{background:transparent;border-style:dashed}.c-future,.c-before{background:transparent}.c-pending{border:2px solid var(--head);color:var(--head)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.hb{display:grid;grid-template-columns:minmax(6em,9em) minmax(0,1fr) 3.2em;gap:8px;align-items:center;font-size:14px;padding:4px 0}
+.hb .tr{background:var(--line);border-radius:3px;height:12px;overflow:hidden}.hb .tr i{display:block;height:100%;background:var(--blue)}
+.hb .tr i.lo{background:var(--red)}.hb .tr i.mid{background:var(--amber)}
+.hb span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hb b{text-align:right;font-variant-numeric:tabular-nums}
+.fig{position:relative;min-height:220px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:12px system-ui,sans-serif;fill:var(--mute)}
+.mini{margin:0;padding:0}.mini li{padding:6px 0;border-bottom:1px solid var(--line);list-style:none}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-bottom:16px}.seg button{flex:1;border-radius:0;background:var(--bg);color:var(--mute)}.seg button[aria-pressed=true]{background:var(--solid);color:#fff}
+.hl{list-style:none;margin:0;padding:0}.hl li{display:flex;gap:12px;padding:7px 0;border-bottom:1px solid var(--line)}.hl b{min-width:6.5em;white-space:nowrap}.hl li.past{opacity:.5}
+.lc td,.lc th{padding:4px 2px;text-align:center;font-size:12px;min-width:26px}.lc td:first-child,.lc th:first-child{text-align:left;min-width:9em;padding-left:6px}
+.lc .we{background:var(--panel)}.lc .L{background:color-mix(in srgb,var(--amber) 35%,transparent);font-weight:700}.lc .P{outline:2px dashed var(--amber);outline-offset:-3px}.lc .H{background:color-mix(in srgb,var(--green) 30%,transparent)}.lc .O{background:var(--line)}
+.ros select{font-size:13px;padding:5px;width:100%}
+dialog{border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:20px;max-width:min(92vw,520px)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+#camVid{width:100%;max-width:400px;border-radius:6px;background:#000;transform:scaleX(-1)}
+.thumb{width:48px;height:36px;object-fit:cover;border-radius:3px;vertical-align:middle;cursor:pointer}
+.meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden;max-width:320px}.meter i{display:block;height:100%;background:var(--blue)}
+#print{display:none}
+@media(max-width:600px){.tile{padding:12px}.tile b{font-size:26px}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;align-items:center;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute)}}
+@media print{#app,dialog{display:none!important}#print{display:block;color:#111;background:#fff;font:11px/1.4 Arial,sans-serif}#print table{font-size:10px}#print th,#print td{padding:4px 6px;border-bottom:1px solid #ddd;color:#111}#print h1{font-size:20px;color:#111}#print .kp{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0}#print .kp div{background:#f3f4f6;padding:8px}#print .kp b{display:block;font-size:16px}#print img{max-height:40px}@page{margin:14mm}}
+</style>
+</head>
+<body>
+<div id="app" class="band"><div class="wrap">
+  <header>
+    <div class="brand"><img id="logo" alt="" hidden><div><h1>Attendance</h1><div class="note" id="orgLine" style="margin:2px 0 0"></div></div></div>
+    <div class="idbar"><button class="sec sm" id="themeBtn" title="Switch light or dark mode">Theme: Auto</button>
+      <span id="idbar" class="idbar" hidden><div class="av" id="av">·</div><div><div id="who"></div><span class="role" id="roleChip"></span></div><button class="sec sm" id="logout" data-i18n="sign_out">Sign out</button></span></div>
+  </header>
+
+  <!-- FIRST-RUN SETUP -->
+  <form class="card gate" id="gSetup" hidden>
+    <h2>Set up your attendance app</h2>
+    <p class="note" style="margin-top:0">Create the first admin account. You can add everyone else after signing in.</p>
+    <div class="f"><label for="suOrg">Organisation name</label><input id="suOrg" maxlength="80" placeholder="Your company name"></div>
+    <div class="f" style="margin-top:10px"><label for="suName">Your full name</label><input id="suName" required maxlength="60"></div>
+    <div class="row" style="margin-top:10px"><div class="f"><label for="suUser">Username</label><input id="suUser" required maxlength="30" autocomplete="username"></div>
+    <div class="f"><label for="suPass">Password (8+ characters)</label><input id="suPass" type="password" required minlength="8" autocomplete="new-password"></div></div>
+    <div class="row" style="margin-top:10px"><div class="f"><label for="suEmail">Your email (for alerts)</label><input id="suEmail" type="email" maxlength="80"></div><div class="f"><label for="suReg">Your main location</label><input id="suReg" maxlength="40" placeholder="e.g. Chennai office" required></div></div>
+    <button class="pri" style="margin-top:14px;width:100%">Create admin account</button>
+    <div class="msg err" id="suMsg"></div>
+    <p class="note">Moving from the single-file version? Set up here, then go to Admin → Data and restore its backup file. Existing passwords keep working.</p>
+  </form>
+
+  <!-- LOGIN -->
+  <section class="card gate" id="gLogin" hidden>
+    <div class="seg"><button id="mSign" aria-pressed="true" data-i18n="sign_in">Sign in</button><button id="mQuick" aria-pressed="false" data-i18n="quick">Quick clock in / out</button></div>
+    <form id="loginForm">
+      <div class="f"><label for="lgUser" data-i18n="username">Username</label><input id="lgUser" required autocomplete="username"></div>
+      <div class="f" style="margin-top:10px"><label for="lgPass" data-i18n="password">Password</label><input id="lgPass" type="password" required autocomplete="current-password"></div>
+      <div class="f" style="margin-top:10px" id="quickMode" hidden><label for="qMode" data-i18n="working_from">Working from</label><select id="qMode"><option value="Office" data-i18n="office">Office</option><option value="Work from home" data-i18n="wfh">Work from home</option><option value="Client site" data-i18n="client">Client site</option></select></div>
+      <button class="pri" style="margin-top:14px;width:100%" id="lgBtn" data-i18n="sign_in">Sign in</button>
+      <div class="msg" id="lgMsg" role="status"></div>
+    </form>
+    <div class="row" style="justify-content:space-between;margin-top:10px"><p class="note" style="margin:0;flex:1 1 200px">Quick clock in / out records your time without opening your account.</p>
+      <div><label for="lgLang" data-i18n="language">Language</label><select id="lgLang" class="langSel"></select></div></div>
+  </section>
+
+  <div class="banner" id="mustChange" hidden>You are using a temporary password. Set your own in <button class="link" id="goAcct">My account</button>.</div>
+  <nav class="tabs" id="tabs" hidden>
+    <button data-t="dash" data-i18n="tab_dash">Dashboard</button><button data-t="me" data-i18n="tab_me">Clock in / out</button><button data-t="leave" data-i18n="tab_leave">Leave</button>
+    <button data-t="team" data-i18n="tab_team">Team</button><button data-t="admin" data-i18n="tab_admin">Admin</button><button data-t="acct" data-i18n="tab_acct">My account</button>
+  </nav>
+
+  <!-- DASHBOARD -->
+  <div class="pane" id="p-dash" hidden>
+    <section class="hello"><div><h2 id="hi">Hello</h2><p id="hiSub"></p></div><button class="pri" id="dPunch" style="min-width:10em">Clock in</button></section>
+    <div class="banner" id="dAlert" hidden></div>
+    <div class="tiles" id="dKpi"></div>
+    <div class="dg">
+      <section class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 id="calTitle" style="margin:0">This month</h3><button class="sec sm" id="dPdf" data-i18n="print_pdf">Print / PDF</button></div><div class="cal" id="cal"></div>
+        <div class="legend"><span><i class="c-present"></i>On time</span><span><i class="c-late"></i>Late</span><span><i class="c-leave"></i>Leave</span><span><i class="c-holiday"></i>Holiday</span><span><i class="c-absent"></i>Absent</span></div></section>
+      <section class="card"><h3>My clock-in times, last 30 days</h3><div class="fig" id="ciFig"></div><p class="note" id="ciNote"></p></section>
+    </div>
+    <div class="dg dg3">
+      <section class="card"><h3>Next public holiday</h3><div id="dHol"></div></section>
+      <section class="card"><h3>My leave</h3><ul class="mini" id="dLv"></ul></section>
+      <section class="card"><h3>This week</h3><div id="dWeek"></div></section>
+    </div>
+    <div id="dTeam" hidden>
+      <h2 style="margin:32px 0 0;border-top:1px solid var(--line);padding-top:20px;font-size:26px" id="dTeamTitle">My team</h2>
+      <div class="tiles" id="tKpi"></div>
+      <section class="card" style="margin-top:20px;border-left:4px solid var(--red)" id="tAttn"><h3>Needs attention this month</h3><div id="tAttnList"></div></section>
+      <div class="dg">
+        <section class="card"><h3>Attendance rate this month</h3><div id="tRate"></div><p class="note">Lowest first. Present days ÷ (present + absent) working days so far.</p></section>
+        <section class="card"><h3>Late arrivals this month</h3><div id="tLate"></div></section>
+      </div>
+      <div class="dg" id="dAdminBox" hidden>
+        <section class="card"><h3>Attendance by department</h3><div id="tDept"></div></section>
+        <section class="card"><h3>Headcount</h3><div id="tHead"></div></section>
+      </div>
+    </div>
+  </div>
+
+  <!-- CLOCK -->
+  <div class="pane" id="p-me" hidden>
+    <div class="main">
+      <section class="card clock">
+        <div><div class="time" id="time">--:--</div><div class="date" id="date"></div></div>
+        <div class="state"><span class="dot" id="dot"></span><span id="stateTxt"></span></div>
+        <div class="row">
+          <div class="f"><label for="mode" data-i18n="working_from">Working from</label><select id="mode"><option value="Office" data-i18n="office">Office</option><option value="Work from home" data-i18n="wfh">Work from home</option><option value="Client site" data-i18n="client">Client site</option></select></div>
+          <div class="f"><label for="brk">Break if not using the break button (min)</label><input id="brk" type="number" min="0" max="240" step="5"></div>
+        </div>
+        <div class="f"><label for="note" data-i18n="note">Note (optional)</label><input id="note" maxlength="120" placeholder="e.g. Client visit"></div>
+        <button class="big" id="punch">Clock in</button>
+        <button class="ghost" id="brkBtn" hidden data-i18n="start_break">Start break</button>
+        <div class="msg" id="msg" role="status"></div>
+      </section>
+      <section class="card"><h2 id="weekTitle">This week</h2><div class="week" id="week"></div><div class="stats" id="stats"></div><p class="note" id="shiftNote"></p></section>
+    </div>
+    <div class="grid two" style="margin-top:20px">
+      <form class="card" id="crForm"><h2 data-i18n="request_correction">Request a correction</h2>
+        <p class="note" style="margin-top:-6px">Forgot to clock in or out? Ask your manager to fix the record.</p>
+        <div class="row"><div class="f"><label for="crDate" data-i18n="date">Date</label><input type="date" id="crDate" required></div><div class="f"><label for="crIn" data-i18n="in_time">In time</label><input type="time" id="crIn" required></div><div class="f"><label for="crOut" data-i18n="out_time">Out time</label><input type="time" id="crOut"></div></div>
+        <div class="f" style="margin-top:10px"><label for="crWhy" data-i18n="reason">Reason</label><input id="crWhy" required maxlength="160" placeholder="Phone battery died"></div>
+        <button class="pri" style="margin-top:14px;width:100%" data-i18n="submit">Submit</button><div class="msg" id="crMsg"></div></form>
+      <section class="card"><h2>My correction requests</h2><div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Status</th><th></th></tr></thead><tbody id="myCr"></tbody></table></div><div class="empty" id="myCrEmpty">No correction requests.</div></section>
+    </div>
+    <div class="row" style="justify-content:space-between;margin-top:28px"><h2 style="margin:0">My recent attendance</h2><span class="row"><input type="month" id="myMonth" aria-label="Report month"><button class="sec sm" id="myPdf">Print / PDF month</button></span></div>
+    <div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th><th class="n">Breaks</th><th class="n">Hours</th><th class="n">Overtime</th><th>Mode / note</th></tr></thead><tbody id="hist"></tbody></table></div>
+    <div class="empty" id="histEmpty">No records yet. Clock in to start your attendance log.</div>
+  </div>
+
+  <!-- LEAVE -->
+  <div class="pane" id="p-leave" hidden>
+    <div class="grid two">
+      <form class="card" id="lvForm">
+        <h2 data-i18n="apply_leave">Apply for leave</h2>
+        <div class="row"><div class="f"><label for="lKind" data-i18n="type">Type</label><select id="lKind"></select></div><div class="f"><label for="lPart" data-i18n="part">Part of day</label><select id="lPart"><option value="full" data-i18n="full_day">Full day</option><option value="am" data-i18n="morning">Morning (half day)</option><option value="pm" data-i18n="afternoon">Afternoon (half day)</option></select></div></div>
+        <div class="row" style="margin-top:10px"><div class="f"><label for="lFrom" data-i18n="from">From</label><input type="date" id="lFrom" required></div><div class="f"><label for="lTo" data-i18n="to">To</label><input type="date" id="lTo"></div></div>
+        <div class="f" style="margin-top:10px"><label for="lWhy" data-i18n="reason">Reason</label><input id="lWhy" maxlength="200" placeholder="Family trip"></div>
+        <button class="pri" style="margin-top:14px;width:100%" data-i18n="submit">Submit</button><div class="msg" id="lMsg"></div>
+        <p class="note">Half days apply to single-day requests only.</p>
+      </form>
+      <section class="card"><h2 data-i18n="balance">My balance this year</h2><div class="scroll"><table><thead><tr><th>Type</th><th class="n">Entitled</th><th class="n">Carried</th><th class="n">Used</th><th class="n">Left</th></tr></thead><tbody id="bal"></tbody></table></div><p class="note" id="balNote"></p></section>
+    </div>
+    <section class="card" style="margin-top:20px"><h2 id="holTitle">Public holidays</h2><ul class="hl" id="holList"></ul><div class="empty" id="holEmpty">No public holidays set for your location.</div></section>
+    <h2 style="margin-top:28px" data-i18n="my_requests">My leave requests</h2>
+    <div class="scroll"><table class="stack"><thead><tr><th>Type</th><th>Dates</th><th class="n">Days</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody id="myLv"></tbody></table></div>
+    <div class="empty" id="myLvEmpty">No leave requests yet.</div>
+  </div>
+
+  <!-- TEAM -->
+  <div class="pane" id="p-team" hidden>
+    <div class="subtabs" data-for="team">
+      <button data-s="today">Today</button><button data-s="appr">Approvals</button><button data-s="roster">Roster</button><button data-s="lcal">Leave calendar</button><button data-s="rep">Reports</button><button data-s="trend">Trends</button><button data-s="week">Weekly summary</button>
+    </div>
+    <section class="sub" data-s="today">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0" id="teamTitle">My team today</h2><b id="todaySum"></b></div>
+      <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>Employee</th><th>Shift</th><th>Today</th><th>In</th><th>Out</th><th>Mode</th><th>Location</th><th>Photo</th></tr></thead><tbody id="board"></tbody></table></div>
+      <div class="empty" id="boardEmpty">No staff report to you yet. An admin assigns staff to managers.</div>
+    </section>
+    <section class="sub" data-s="appr">
+      <h2>Leave requests</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>Employee</th><th>Type</th><th>Dates</th><th class="n">Days</th><th class="n">Left after</th><th>Reason</th><th>Decision</th></tr></thead><tbody id="appr"></tbody></table></div>
+      <div class="empty" id="apprEmpty">No pending leave requests.</div>
+      <h2 style="margin-top:28px">Correction requests</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>Employee</th><th>Date</th><th>Asked for</th><th>Current record</th><th>Reason</th><th>Decision</th></tr></thead><tbody id="crAppr"></tbody></table></div>
+      <div class="empty" id="crApprEmpty">No pending correction requests.</div>
+      <h2 style="margin-top:28px">Overtime</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>Employee</th><th>Date</th><th>Worked</th><th class="n">Overtime</th><th>Decision</th></tr></thead><tbody id="otAppr"></tbody></table></div>
+      <div class="empty" id="otApprEmpty">No overtime waiting for approval.</div>
+      <h2 style="margin-top:28px">Missed clock-outs (last 14 days)</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>Employee</th><th>Date</th><th>In</th><th>Set out time</th><th></th></tr></thead><tbody id="fix"></tbody></table></div>
+      <div class="empty" id="fixEmpty">No missed clock-outs. All clear.</div>
+    </section>
+    <section class="sub" data-s="roster">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Shift roster</h2><div><label for="rosWeek">Week</label><select id="rosWeek"></select></div></div>
+      <p class="note">Each person works their default shift unless you pick another shift or a day off here. Shifts are set up by an admin.</p>
+      <div class="scroll ros"><table><thead id="rosHead"></thead><tbody id="rosBody"></tbody></table></div>
+    </section>
+    <section class="sub" data-s="lcal">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Leave calendar</h2><div><label for="lcMonth">Month</label><input type="month" id="lcMonth"></div></div>
+      <div class="legend" style="margin-bottom:10px"><span><i style="background:color-mix(in srgb,var(--amber) 35%,transparent)"></i>Approved leave (½ = half day)</span><span><i style="outline:2px dashed var(--amber)"></i>Pending</span><span><i style="background:color-mix(in srgb,var(--green) 30%,transparent)"></i>Public holiday</span><span><i style="background:var(--line)"></i>Day off</span></div>
+      <div class="scroll"><table class="lc"><thead id="lcHead"></thead><tbody id="lcBody"></tbody></table></div>
+    </section>
+    <section class="sub" data-s="rep">
+      <div class="row"><div><label for="month">Month</label><input type="month" id="month"></div><button class="sec" id="csv">Download report CSV</button><button class="pri" id="payCsv">Download payroll CSV</button></div>
+      <div class="scroll" style="margin-top:12px"><table class="stack"><thead><tr><th>Employee</th><th>Dept</th><th class="n">Working days</th><th class="n">Present</th><th class="n">Late</th><th class="n">Leave</th><th class="n">Absent</th><th class="n">Hours</th><th class="n">Overtime</th><th class="n">Lieu earned</th><th></th></tr></thead><tbody id="rep"></tbody></table></div>
+      <p class="note">Reports cover the last 13 months. Payroll CSV: payable days = working days + weekday public holidays − unpaid leave − absences. Days before someone's joining date are left out. Run it after the month ends. Check it against your payroll rules before paying.</p>
+    </section>
+    <section class="sub" data-s="trend">
+      <div class="row"><div class="f"><label for="trWho">Show</label><select id="trWho"></select></div></div>
+      <div class="dg">
+        <section class="card"><h3>Attendance rate, last 12 months</h3><div class="fig" id="trRate"></div></section>
+        <section class="card"><h3>Late arrivals and overtime hours</h3><div class="fig" id="trLate"></div><div class="legend"><span><i style="background:var(--amber)"></i>Late arrivals</span><span><i style="background:var(--blue)"></i>Overtime hours</span></div></section>
+      </div>
+    </section>
+    <section class="sub" data-s="week">
+      <div class="row"><div><label for="wkSel">Week</label><select id="wkSel"></select></div><div class="f"><label for="wkTo">Send to (comma-separated)</label><input id="wkTo" placeholder="manager@company.com"></div></div>
+      <div class="row" style="margin-top:10px"><button class="pri" id="wkMail">Open in email app</button><button class="sec" id="wkCopy">Copy summary</button><button class="sec" id="wkSend">Send by email now</button><button class="sec" id="wkFile">Download as HTML</button><span class="msg" id="wkMsg"></span></div>
+      <div class="card" id="wkPrev" style="margin-top:12px;background:var(--bg);overflow-x:auto"></div>
+    </section>
+  </div>
+
+  <!-- ADMIN -->
+  <div class="pane" id="p-admin" hidden>
+    <div class="subtabs" data-for="admin">
+      <button data-s="people">People</button><button data-s="hol">Holidays</button><button data-s="rules">Rules and shifts</button><button data-s="ltypes">Leave types</button><button data-s="checks">Location and photo</button><button data-s="mail">Email alerts</button><button data-s="data">Backup and audit log</button>
+    </div>
+    <section class="sub" data-s="people">
+      <h2>Add a person</h2>
+      <form class="card" id="addForm">
+        <div class="row">
+          <div class="f"><label for="aName">Full name</label><input id="aName" required maxlength="60"></div>
+          <div class="f"><label for="aUser">Username</label><input id="aUser" required maxlength="30"></div>
+          <div class="f"><label for="aPass">Temporary password (8+)</label><input id="aPass" required minlength="8"></div>
+          <div class="f"><label for="aEmp">Employee ID</label><input id="aEmp" maxlength="20" placeholder="EMP-0142"></div>
+          <div class="f"><label for="aJoin">Joining date</label><input id="aJoin" type="date"></div>
+          <div class="f"><label for="aEmail">Email</label><input id="aEmail" type="email" maxlength="80"></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <div class="f"><label for="aDept">Department</label><select id="aDept"></select></div>
+          <div class="f"><label for="aTitle">Job title</label><input id="aTitle" maxlength="60"></div>
+          <div class="f"><label for="aReg">Location</label><select id="aReg"><option>India</option><option>Malaysia</option></select></div>
+          <div class="f"><label for="aShift">Default shift</label><select id="aShift"></select></div>
+          <div class="f"><label for="aRole">Role</label><select id="aRole"><option value="staff">Staff</option><option value="manager">Manager</option><option value="admin">Admin</option></select></div>
+          <div class="f"><label for="aMgr">Reports to</label><select id="aMgr"></select></div>
+          <button class="pri">Add person</button>
+        </div>
+        <div class="msg" id="aMsg"></div>
+      </form>
+      <h2 style="margin-top:28px">People and roles</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Department</th><th>Location</th><th>Shift</th><th>Role</th><th>Reports to</th><th>Status</th><th></th></tr></thead><tbody id="people"></tbody></table></div>
+      <p class="note">Click a name to open the full profile: contact details, documents, notes and leave history.</p>
+    </section>
+    <section class="sub" data-s="hol">
+      <h2>Public holiday calendar</h2>
+      <div class="row">
+        <div><label for="hRegion">Location</label><select id="hRegion"><option>India</option><option>Malaysia</option></select></div>
+        <div><label for="hYear">Year</label><select id="hYear"></select></div>
+        <div><label for="hDate">Date</label><input type="date" id="hDate"></div>
+        <div class="f"><label for="hName">Holiday name</label><input id="hName" maxlength="80" placeholder="State or company holiday"></div>
+        <div><label for="hType">Type</label><select id="hType"><option>Gazetted</option><option>Federal</option><option>State</option><option>Company</option><option>Provisional</option></select></div>
+        <button class="pri" id="hAdd">Add holiday</button><span class="msg" id="hMsg"></span>
+      </div>
+      <div class="row" style="margin-top:10px"><label class="sec" style="display:inline-flex;align-items:center;padding:6px 12px;border:1px solid var(--line);border-radius:4px;font-weight:700;color:var(--ink);cursor:pointer;margin:0;font-size:14px;min-height:36px">Import CSV<input type="file" id="hImport" accept=".csv,text/csv" hidden></label><button class="sec sm" id="hTpl">Download CSV template</button><span class="msg" id="hImpMsg"></span></div>
+      <div class="scroll" style="margin-top:12px"><table class="stack"><thead><tr><th>Date</th><th>Day</th><th>Holiday</th><th>Type</th><th></th></tr></thead><tbody id="hTable"></tbody></table></div>
+      <div class="empty" id="hEmpty">No holidays for this location and year.</div>
+      <p class="note">Nothing is pre-loaded. Add each location's holidays here or import a CSV. Ready-made lists are in the seed folder and can be loaded by your administrator. Always check holidays against official notices.</p>
+    </section>
+    <section class="sub" data-s="rules">
+      <h2>Organisation</h2>
+      <div class="row">
+        <div class="f"><label for="sOrg">Organisation name</label><input id="sOrg" maxlength="80"></div>
+        <div class="f" style="flex-basis:360px"><label for="sDepts">Departments (comma-separated)</label><input id="sDepts"></div>
+        <div><label>Logo</label><span class="row"><label class="sec" style="display:inline-flex;align-items:center;padding:6px 12px;border:1px solid var(--line);border-radius:4px;font-weight:700;color:var(--ink);cursor:pointer;margin:0;font-size:14px;min-height:36px">Upload logo<input type="file" id="sLogo" accept="image/*" hidden></label><button class="sec sm" id="sLogoDel" type="button">Remove</button></span></div>
+      </div>
+      <h2 style="margin-top:24px">Working time</h2>
+      <div class="row">
+        <div><label for="sStart">Default start</label><input type="time" id="sStart"></div>
+        <div><label for="sGrace">Grace (min)</label><input type="number" id="sGrace" min="0" max="120" class="w7"></div>
+        <div><label for="sStartIN">India start</label><input type="time" id="sStartIN"></div>
+        <div><label for="sGraceIN">India grace</label><input type="number" id="sGraceIN" min="0" max="120" class="w7"></div>
+        <div><label for="sStartMY">Malaysia start</label><input type="time" id="sStartMY"></div>
+        <div><label for="sGraceMY">Malaysia grace</label><input type="number" id="sGraceMY" min="0" max="120" class="w7"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div class="f"><label for="sTz">Main time zone (weekly and monthly emails)</label><input id="sTz" list="tzList"></div>
+        <div class="f"><label for="sTzIN">India time zone</label><input id="sTzIN" list="tzList"></div>
+        <div class="f"><label for="sTzMY">Malaysia time zone</label><input id="sTzMY" list="tzList"></div>
+        <datalist id="tzList"><option>Asia/Kolkata</option><option>Asia/Kuala_Lumpur</option><option>Asia/Singapore</option><option>Asia/Dubai</option><option>Europe/London</option><option>UTC</option></datalist>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div><label for="sHours">Full day (h)</label><input type="number" id="sHours" min="1" max="14" step="0.5" class="w7"></div>
+        <div><label for="sBreak">Default unpaid break (min)</label><input type="number" id="sBreak" min="0" max="240" class="w7"></div>
+        <div><label>Working days</label><span class="row" id="sWork" style="gap:12px"></span></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div><label for="sOtMin">Overtime counts from (min)</label><input type="number" id="sOtMin" min="0" max="240" class="w7"></div>
+        <label class="ck"><input type="checkbox" id="sOtAppr"> Overtime needs manager approval</label>
+        <label class="ck"><input type="checkbox" id="sToil"> Working on a day off earns replacement leave</label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div><label for="sAlert">Alert below attendance %</label><input type="number" id="sAlert" min="50" max="100" class="w7"></div>
+        <div><label for="sLate">Alert at late arrivals / month</label><input type="number" id="sLate" min="1" max="31" class="w7"></div>
+        <div><label for="sIdle">Auto sign-out (min, 0 = off)</label><input type="number" id="sIdle" min="0" max="240" class="w7"></div>
+        <button class="pri" id="saveRules">Save settings</button><span class="msg" id="ruleMsg"></span>
+      </div>
+      <p class="note">Leave a location's start blank to use the default. Replacement leave: a full day earned when someone works at least 75% of a full day on a day off, half a day for at least 40%.</p>
+      <h2 style="margin-top:24px">Shifts</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Start</th><th>End</th><th class="n">Grace</th><th class="n">Hours</th><th>People</th><th></th></tr></thead><tbody id="shiftTable"></tbody></table></div>
+      <div class="row" style="margin-top:10px">
+        <div class="f"><label for="shName">Shift name</label><input id="shName" maxlength="30" placeholder="Night"></div>
+        <div><label for="shStart">Start</label><input type="time" id="shStart" value="22:00"></div>
+        <div><label for="shEnd">End</label><input type="time" id="shEnd" value="06:00"></div>
+        <div><label for="shGrace">Grace</label><input type="number" id="shGrace" value="10" class="w7"></div>
+        <div><label for="shHours">Hours</label><input type="number" id="shHours" value="8" step="0.5" class="w7"></div>
+        <button class="pri" id="shAdd">Add shift</button><span class="msg" id="shMsg"></span>
+      </div>
+      <p class="note">A shift ending earlier than it starts runs overnight: clocking out after midnight closes the previous day's record.</p>
+    </section>
+    <section class="sub" data-s="ltypes">
+      <h2>Leave types and entitlements</h2>
+      <div class="scroll"><table><thead><tr><th>Leave type</th><th class="n">Days / year</th><th class="n">Carry forward (max)</th><th>Accrue monthly</th><th>Paid</th><th></th></tr></thead><tbody id="ltTable"></tbody></table></div>
+      <div class="row" style="margin-top:10px"><button class="sec" id="ltAdd">Add leave type</button><button class="pri" id="ltSave">Save leave types</button><span class="msg" id="ltMsg"></span></div>
+      <p class="note">Leave "Days / year" blank for no limit (for example unpaid or maternity leave set by law). Accrue monthly: the year's days build up month by month. Carry forward: unused days from last year, up to this many. Replacement leave is earned automatically from work on days off. The default numbers are placeholders; set your own policy and local legal minimums.</p>
+    </section>
+    <section class="sub" data-s="checks">
+      <h2>Location check at clock-in</h2>
+      <div class="row"><div><label for="gMode">Location check</label><select id="gMode"><option value="off">Off</option><option value="record">Record location only</option><option value="require">Require being at an office (for "Office" mode)</option></select></div><button class="pri" id="gSave">Save</button><span class="msg" id="gMsg"></span></div>
+      <div class="scroll" style="margin-top:12px"><table class="stack"><thead><tr><th>Office</th><th>Latitude</th><th>Longitude</th><th class="n">Radius (m)</th><th></th></tr></thead><tbody id="offTable"></tbody></table></div>
+      <div class="row" style="margin-top:10px">
+        <div class="f"><label for="ofName">Office name</label><input id="ofName" maxlength="40" placeholder="Head office"></div>
+        <div><label for="ofLat">Latitude</label><input id="ofLat" type="number" step="any" class="w7" style="width:9em"></div>
+        <div><label for="ofLng">Longitude</label><input id="ofLng" type="number" step="any" class="w7" style="width:9em"></div>
+        <div><label for="ofRad">Radius (m)</label><input id="ofRad" type="number" value="200" class="w7"></div>
+        <button class="sec" id="ofHere" type="button">Use this device's location</button><button class="pri" id="ofAdd">Add office</button><span class="msg" id="ofMsg"></span>
+      </div>
+      <p class="note">Location needs the browser's permission and only works when the app is served over https. The position comes from the employee's phone or browser, so treat it as a strong hint, not proof.</p>
+      <h2 style="margin-top:28px">Photo at clock-in</h2>
+      <div class="row"><div><label for="pMode">Photo</label><select id="pMode"><option value="off">Off</option><option value="ask">Take a photo, allow clock-in if the camera fails</option><option value="require">Photo required</option></select></div>
+        <div><label for="pDays">Keep photos for (days)</label><input type="number" id="pDays" min="1" max="365" class="w7"></div><button class="pri" id="pSave">Save</button><span class="msg" id="pMsg"></span></div>
+      <p class="note">Photos are small (160×120) and stored on the server. Managers see their own team's photos only. Tell staff that a photo is taken at clock-in (it is personal data). Older photos are deleted automatically every night. The camera needs https.</p>
+    </section>
+    <section class="sub" data-s="mail">
+      <h2>Email alerts</h2>
+      <div class="banner" id="mailWarn" hidden>Email is not set up on the server yet, so nothing will be sent. Whoever hosts the app adds the SMTP settings to the .env file and restarts it (see README). Alerts are still listed in the email log below.</div>
+      <p class="note">Emails go to the address in each person's profile. People without an email are skipped.</p>
+      <div class="grid" style="gap:10px;margin-top:12px">
+        <label class="ck"><input type="checkbox" id="mNewReq"> New leave and correction requests → their manager (or admins if they have none)</label>
+        <label class="ck"><input type="checkbox" id="mDec"> Approved or rejected → the employee</label>
+        <label class="ck"><input type="checkbox" id="mLate"> Someone reaches the monthly late-arrival limit → their manager</label>
+        <div class="row"><label class="ck"><input type="checkbox" id="mDigest"> Daily "who is not in yet" email to managers and admins at</label><input type="time" id="mDigestAt"><small class="note" style="margin:0">(each location's own time, working days only)</small></div>
+        <label class="ck" style="margin-left:26px"><input type="checkbox" id="mRemind"> Also remind each person who has not clocked in</label>
+        <div class="row"><label class="ck"><input type="checkbox" id="mMissed"> Remind people still clocked in at</label><input type="time" id="mMissedAt"></div>
+        <div class="row"><label class="ck"><input type="checkbox" id="mWeekly"> Weekly summary every Monday at</label><input type="time" id="mWeeklyAt"><small class="note" style="margin:0">to each manager (their team) and admins (everyone)</small></div>
+        <div class="f"><label for="mWeeklyExtra">Also send the company-wide weekly summary to</label><input id="mWeeklyExtra" placeholder="hr@company.com, director@company.com"></div>
+        <div class="row"><label class="ck"><input type="checkbox" id="mMonthly"> On the 1st of each month, email last month's payroll CSV to</label><div class="f"><input id="mMonthlyTo" placeholder="payroll@company.com" aria-label="Payroll email"></div></div>
+      </div>
+      <div class="row" style="margin-top:14px"><button class="pri" id="mSave">Save email settings</button><span class="msg" id="mMsg"></span></div>
+      <div class="row" style="margin-top:14px"><div class="f"><label for="mTestTo">Send a test email to</label><input id="mTestTo" type="email"></div><button class="sec" id="mTest">Send test</button><span class="msg" id="mTestMsg"></span></div>
+      <h2 style="margin-top:28px">Email log</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>When</th><th>Type</th><th>To</th><th>Subject</th><th>Result</th></tr></thead><tbody id="mailLog"></tbody></table></div>
+      <p class="note">Latest 300 emails.</p>
+    </section>
+    <section class="sub" data-s="data">
+      <h2>Backup</h2>
+      <div class="row"><a class="pri" id="bkSave" href="/api/backup" style="display:inline-flex;align-items:center;padding:10px 16px;border-radius:4px;font-weight:700;text-decoration:none;color:#fff;min-height:44px">Download backup</a>
+        <label class="sec" style="display:inline-flex;align-items:center;padding:10px 16px;border:1px solid var(--line);border-radius:4px;font-weight:700;color:var(--ink);cursor:pointer;margin:0;font-size:16px;min-height:44px">Choose backup to restore<input type="file" id="bkLoad" accept=".json,application/json" hidden></label>
+        <button class="no" id="bkWipe">Erase all data</button></div><div class="msg" id="bkMsg"></div>
+      <p class="note">The server saves a copy of the data every night and keeps 30 days (in data/backups). Still download a backup now and then and keep it somewhere else. Backups from the single-file version can be restored here too. Photos are not in the backup.</p>
+      <div class="row" style="justify-content:space-between;margin-top:28px"><h2 style="margin:0">Audit log</h2><span class="row"><input id="auFilter" placeholder="Filter by name or action"><button class="sec sm" id="auCsv">Download CSV</button></span></div>
+      <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr></thead><tbody id="auBody"></tbody></table></div>
+      <p class="note">Shows the latest 300 entries; the CSV has the latest 3,000.</p>
+    </section>
+  </div>
+
+  <!-- ACCOUNT -->
+  <div class="pane" id="p-acct" hidden>
+    <div class="grid two">
+      <form class="card" id="meForm"><h2 data-i18n="my_details">My details</h2><ul class="mini" id="acctInfo"></ul>
+        <div class="row" style="margin-top:12px"><div class="f"><label for="meEmail">Email</label><input id="meEmail" type="email" maxlength="80"></div><div class="f"><label for="mePhone">Phone</label><input id="mePhone" maxlength="30"></div></div>
+        <div class="f" style="margin-top:10px"><label for="meEm">Emergency contact (name and phone)</label><input id="meEm" maxlength="80"></div>
+        <div class="f" style="margin-top:10px"><label for="meLang" data-i18n="language">Language</label><select id="meLang" class="langSel"></select></div>
+        <button class="pri" style="margin-top:14px;width:100%">Save my details</button><div class="msg" id="meMsg"></div></form>
+      <form class="card" id="pwForm"><h2 data-i18n="change_pw">Change password</h2>
+        <div class="f"><label for="pwOld">Current password</label><input type="password" id="pwOld" required autocomplete="current-password"></div>
+        <div class="f" style="margin-top:10px"><label for="pwNew">New password (8+ characters)</label><input type="password" id="pwNew" required minlength="8" autocomplete="new-password"></div>
+        <button class="pri" style="margin-top:14px;width:100%">Update password</button><div class="msg" id="pwMsg"></div>
+      </form>
+    </div>
+    <h2 style="margin-top:28px" data-i18n="history">Leave history</h2>
+    <div class="scroll"><table id="myHist"></table></div>
+  </div>
+
+  <!-- PROFILE (admin) -->
+  <div class="pane" id="p-profile" hidden>
+    <button class="link" id="pfBack">← Back to people</button>
+    <h2 style="margin-top:12px;font-size:26px" id="pfTitle"></h2>
+    <form class="card" id="pfForm">
+      <div class="row">
+        <div class="f"><label for="pfName">Full name</label><input id="pfName" required maxlength="60"></div>
+        <div class="f"><label for="pfUser">Username</label><input id="pfUser" required maxlength="30"></div>
+        <div class="f"><label for="pfEmp">Employee ID</label><input id="pfEmp" maxlength="20"></div>
+        <div class="f"><label for="pfJoin">Joining date</label><input id="pfJoin" type="date"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div class="f"><label for="pfTitleIn">Job title</label><input id="pfTitleIn" maxlength="60"></div>
+        <div class="f"><label for="pfEmail">Email</label><input id="pfEmail" type="email" maxlength="80"></div>
+        <div class="f"><label for="pfPhone">Phone</label><input id="pfPhone" maxlength="30"></div>
+        <div class="f"><label for="pfEm">Emergency contact</label><input id="pfEm" maxlength="80"></div>
+      </div>
+      <div class="f" style="margin-top:10px"><label for="pfNotes">Private notes (admins only)</label><textarea id="pfNotes" rows="3" maxlength="1000"></textarea></div>
+      <button class="pri" style="margin-top:14px">Save profile</button><span class="msg" id="pfMsg"></span>
+    </form>
+    <div class="grid two" style="margin-top:20px">
+      <section class="card"><h3>Documents</h3><ul class="mini" id="pfDocs"></ul>
+        <div class="row" style="margin-top:10px"><div class="f"><label for="pfDocName">Document name</label><input id="pfDocName" maxlength="60" placeholder="Offer letter"></div><div class="f"><label for="pfDocUrl">Link (https)</label><input id="pfDocUrl" maxlength="400" placeholder="https://drive.google.com/…"></div><button class="sec" id="pfDocAdd">Add</button></div>
+        <p class="note">Store files in your own drive and keep the link here. Files themselves are not stored in this app.</p></section>
+      <section class="card"><h3>Leave history</h3><div class="scroll"><table id="pfHist"></table></div></section>
+    </div>
+  </div>
+</div></div>
+
+<dialog id="dlg"><div id="dlgBody"></div><div class="row" style="margin-top:14px;justify-content:flex-end" id="dlgBtns"></div></dialog>
+<div id="print"></div>
+
+<script src="/core.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

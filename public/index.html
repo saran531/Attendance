@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5">
+<title>Twin Nova People</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/pages.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+      <div class="sidebar-head">
+        <a class="brand" id="hdrBrand" href="#home" aria-label="Home"></a>
+        <button type="button" class="iconbtn quiet side-collapse" id="sideCollapse" aria-label="Collapse navigation" title="Collapse navigation"></button>
+      </div>
+      <nav class="side-nav" id="sideNav"></nav>
+      <div class="sidebar-foot" id="sideFoot"></div>
+    </aside>
+    <div class="sidebar-scrim" id="sidebarScrim" hidden></div>
+
+    <div class="app-main">
+      <header class="topbar" id="hdr">
+        <div class="topbar-left">
+          <button type="button" class="iconbtn quiet only-mobile" id="menuBtn" aria-label="Open navigation"></button>
+          <div class="page-heading">
+            <div class="page-eyebrow" id="pageEyebrow"></div>
+            <h1 class="page-title" id="pageTitle"></h1>
+          </div>
+        </div>
+        <div class="topbar-actions" id="hdrActions">
+          <button type="button" class="iconbtn quiet" id="hdrBell" aria-label="Notifications" aria-haspopup="true" style="position:relative">
+            <span class="bell">&#128276;</span><span class="unread" id="hdrUnread"></span>
+          </button>
+          <button type="button" class="iconbtn quiet" id="hdrTheme" aria-label="Theme" title="Theme">
+            <span id="hdrThemeIcon">&#9680;</span>
+          </button>
+          <select id="hdrLang" class="sel sm" aria-label="Language"></select>
+          <div class="topbar-user">
+            <div class="av" id="hdrAvatar">?</div>
+            <div class="me-info">
+              <div class="me-name" id="hdrMe"></div>
+              <div class="me-role"><span id="hdrRole"></span></div>
+            </div>
+            <button type="button" id="hdrSignout" class="iconbtn quiet" aria-label="Sign out" title="Sign out"></button>
+          </div>
+        </div>
+      </header>
+
+      <div id="banners"></div>
+
+      <main class="site-main" id="mainContent">
+        <section class="pane" id="p-home" data-route="home" hidden></section>
+        <section class="pane" id="p-clock" data-route="clock" hidden></section>
+        <section class="pane" id="p-attendance" data-route="attendance" hidden></section>
+        <section class="pane" id="p-leave" data-route="leave" hidden></section>
+        <section class="pane" id="p-shifts" data-route="shifts" hidden></section>
+        <section class="pane" id="p-requests" data-route="requests" hidden></section>
+        <section class="pane" id="p-inbox" data-route="inbox" hidden></section>
+        <section class="pane" id="p-account" data-route="account" hidden></section>
+        <section class="pane" id="p-assistant" data-route="assistant" hidden></section>
+        <section class="pane" id="p-team" data-route="team" hidden></section>
+        <section class="pane" id="p-approvals" data-route="approvals" hidden></section>
+        <section class="pane" id="p-roster" data-route="roster" hidden></section>
+        <section class="pane" id="p-exceptions" data-route="exceptions" hidden></section>
+        <section class="pane" id="p-team-reports" data-route="team-reports" hidden></section>
+        <section class="pane" id="p-delegation" data-route="delegation" hidden></section>
+        <section class="pane" id="p-people" data-route="people" hidden></section>
+        <section class="pane" id="p-person" data-route="person" hidden></section>
+        <section class="pane" id="p-onboarding" data-route="onboarding" hidden></section>
+        <section class="pane" id="p-onboard" data-route="onboard" hidden></section>
+        <section class="pane" id="p-org" data-route="org" hidden></section>
+        <section class="pane" id="p-attendance-admin" data-route="attendance-admin" hidden></section>
+        <section class="pane" id="p-leave-admin" data-route="leave-admin" hidden></section>
+        <section class="pane" id="p-payroll" data-route="payroll" hidden></section>
+        <section class="pane" id="p-policies" data-route="policies" hidden></section>
+        <section class="pane" id="p-reports" data-route="reports" hidden></section>
+        <section class="pane" id="p-announcements" data-route="announcements" hidden></section>
+        <section class="pane" id="p-audit" data-route="audit" hidden></section>
+        <section class="pane" id="p-admin" data-route="admin" hidden></section>
+        <section class="pane" id="p-security" data-route="security" hidden></section>
+        <section class="pane" id="p-integrations" data-route="integrations" hidden></section>
+        <section class="pane" id="p-data" data-route="data" hidden></section>
+        <section class="pane" id="p-health" data-route="health" hidden></section>
+        <section class="pane" id="p-signin" data-route="signin" hidden></section>
+        <section class="pane" id="p-quick" data-route="quick" hidden></section>
+        <section class="pane" id="p-reset" data-route="reset" hidden></section>
+        <section class="pane" id="p-setup" data-route="setup" hidden></section>
+        <section class="pane" id="p-invite" data-route="invite" hidden></section>
+        <section class="pane" id="p-gate" data-route="gate" hidden></section>
+        <section class="pane" id="p-hr-home" data-route="hr-home" hidden></section>
+        <section class="pane" id="p-team-attendance" data-route="team-attendance" hidden></section>
+        <section class="pane" id="p-employees" data-route="employees" hidden></section>
+        <section class="pane" id="p-leave-calendar" data-route="leave-calendar" hidden></section>
+        <section class="pane" id="p-hr-shifts" data-route="hr-shifts" hidden></section>
+        <section class="pane" id="p-hr-holidays" data-route="hr-holidays" hidden></section>
+        <section class="pane" id="p-adm-locations" data-route="adm-locations" hidden></section>
+        <section class="pane" id="p-adm-departments" data-route="adm-departments" hidden></section>
+        <section class="pane" id="p-adm-roles" data-route="adm-roles" hidden></section>
+        <section class="pane" id="p-adm-workflows" data-route="adm-workflows" hidden></section>
+        <section class="pane" id="p-performance" data-route="performance" hidden></section>
+      </main>
+
+      <nav class="bottom-tabs" id="bottomTabs" aria-label="Primary navigation"></nav>
+    </div>
+  </div>
+  <div id="pageMsg" class="msg" role="status" aria-live="polite" hidden></div>
+
+  <!-- Each file is an ES module so its top-level names stay private (they all declare App, API, UI, T, el...).
+       Modules run in document order, and every file publishes what others need on window. -->
+  <script type="module" src="/core.js"></script>
+  <script type="module" src="/js/i18n.js"></script>
+  <script type="module" src="/js/qr.js"></script>
+  <script type="module" src="/js/ui.js"></script>
+  <script type="module" src="/js/api.js"></script>
+  <script type="module" src="/js/icons.js"></script>
+  <script type="module" src="/js/nav.js"></script>
+  <script type="module" src="/js/app.js"></script>
+  <script type="module" src="/js/kit.js"></script>
+  <script type="module" src="/js/pages/signin.js"></script>
+  <script type="module" src="/js/pages/home.js"></script>
+  <script type="module" src="/js/pages/clock.js"></script>
+  <script type="module" src="/js/pages/attendance.js"></script>
+  <script type="module" src="/js/pages/leave.js"></script>
+  <script type="module" src="/js/pages/shifts.js"></script>
+  <script type="module" src="/js/pages/requests.js"></script>
+  <script type="module" src="/js/pages/inbox.js"></script>
+  <script type="module" src="/js/pages/gate.js"></script>
+  <script type="module" src="/js/pages/account.js"></script>
+  <script type="module" src="/js/pages/assistant.js"></script>
+  <script type="module" src="/js/pages/team.js"></script>
+  <script type="module" src="/js/pages/approvals.js"></script>
+  <script type="module" src="/js/pages/people.js"></script>
+  <script type="module" src="/js/pages/onboarding.js"></script>
+  <script type="module" src="/js/pages/org.js"></script>
+  <script type="module" src="/js/pages/attendance-admin.js"></script>
+  <script type="module" src="/js/pages/leave-admin.js"></script>
+  <script type="module" src="/js/pages/payroll.js"></script>
+  <script type="module" src="/js/pages/policies.js"></script>
+  <script type="module" src="/js/pages/reports.js"></script>
+  <script type="module" src="/js/pages/announcements.js"></script>
+  <script type="module" src="/js/pages/audit.js"></script>
+  <script type="module" src="/js/pages/admin.js"></script>
+  <script type="module" src="/js/pages/security.js"></script>
+  <script type="module" src="/js/pages/integrations.js"></script>
+  <script type="module" src="/js/pages/data.js"></script>
+  <script type="module" src="/js/pages/health.js"></script>
+  <script type="module" src="/js/pages/hr-dashboard.js"></script>
+  <script type="module" src="/js/pages/team-extras.js"></script>
+  <script type="module" src="/js/pages/performance.js"></script>
+  <script type="module" src="/js/boot.js"></script>
+</body>
+</html>

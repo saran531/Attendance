@@ -1,0 +1,8 @@
+node_modules
+data
+.env
+.git
+database/*.db
+database/*.db-wal
+database/*.db-shm
+database/*.db-journal

@@ -1,0 +1,14 @@
+# Optional: run without Docker using systemd. Copy to /etc/systemd/system/attendance.service
+[Unit]
+Description=Attendance server
+After=network.target
+
+[Service]
+User=attendance
+WorkingDirectory=/opt/attendance-server
+ExecStart=/usr/bin/node server.js
+Restart=always
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

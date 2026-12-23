@@ -1,0 +1,26 @@
+services:
+  attendance:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      DB_PATH: /data/attendance.db
+      TRUST_PROXY: "1"
+    volumes:
+      - ./data:/data
+    expose:
+      - "3000"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - attendance
+volumes:
+  caddy_data:
