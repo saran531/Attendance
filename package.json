@@ -12,12 +12,12 @@
     "test:sso": "node tests/sso.js",
     "test:browser": "node tests/run.js",
     "test:db": "node tests/db.js",
-    "migrate:sqlite": "node scripts/migrate-json-to-sqlite.js",
+    "restore:mongo": "node scripts/restore-mongo-backup.js",
     "demo:seed": "node scripts/demo-seed.js"
   },
   "license": "UNLICENSED",
   "dependencies": {
-    "better-sqlite3": "^13.2.0",
+    "mongodb": "^6.22.0",
     "nodemailer": "^6.9.16"
   },
   "engines": {
@@ -25,6 +25,7 @@
   },
   "private": true,
   "devDependencies": {
+    "mongodb-memory-server": "^10.4.3",
     "playwright": "^1.66.0"
   }
 }

@@ -1,8 +1,10 @@
 'use strict';
+/* MongoDB backup, encryption, validation and safe restore utilities.
+   Uses AES-256-GCM encryption (same ATTENC1 envelope format compatible with scripts/decrypt-backup.js). */
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const Database = require('better-sqlite3');
+const { ALL_COLLECTIONS } = require('./indexes');
 const { normalise } = require('../public/core.js').util;
 
 const MAGIC = Buffer.from('ATTENC1');
@@ -54,9 +56,8 @@ function copyDirIfNonEmpty(src, dest) {
     for (const ent of entries) {
       const s = path.join(curSrc, ent.name);
       const d = path.join(curDest, ent.name);
-      if (ent.isDirectory()) {
-        walk(s, d);
-      } else if (ent.isFile()) {
+      if (ent.isDirectory()) walk(s, d);
+      else if (ent.isFile()) {
         fs.mkdirSync(curDest, { recursive: true });
         fs.copyFileSync(s, d);
         copied++;
@@ -74,28 +75,65 @@ function writeFileAtomic(targetPath, bufOrStr) {
   fs.renameSync(tmp, targetPath);
 }
 
-async function createSqliteSnapshot(conn, destPath, pass) {
-  fs.mkdirSync(path.dirname(destPath), { recursive: true });
-  if (pass) {
-    const tmpPlain = destPath + '.plain-' + Date.now() + '.tmp';
-    try {
-      await conn.backupTo(tmpPlain);
-      const raw = fs.readFileSync(tmpPlain);
-      writeFileAtomic(destPath, encryptBuf(raw, pass));
-    } finally {
-      try { fs.unlinkSync(tmpPlain); } catch (e) { }
+async function createMongoArchive(conn) {
+  const collections = {};
+  const counts = {};
+  await conn.withTransaction(async () => {
+    const sOpt = conn.getActiveSession() ? { session: conn.getActiveSession() } : {};
+    for (const name of ALL_COLLECTIONS) {
+      const docs = await conn.collection(name).find({}, { projection: { _id: 0 }, ...sOpt }).toArray();
+      collections[name] = docs;
+      counts[name] = docs.length;
     }
-  } else {
-    const tmp = destPath + '.tmp-' + Date.now();
-    try {
-      await conn.backupTo(tmp);
-      fs.renameSync(tmp, destPath);
-    } catch (e) {
-      try { fs.unlinkSync(tmp); } catch (x) { }
-      throw e;
+  });
+  const payload = {
+    format: 'twin-nova-mongo-backup',
+    version: 1,
+    dbName: conn.dbName,
+    createdAt: new Date().toISOString(),
+    counts,
+    collections
+  };
+  return { payload, jsonBuf: Buffer.from(JSON.stringify(payload)), counts };
+}
+
+function validateMongoArchive(archive) {
+  if (!archive || typeof archive !== 'object' || archive.format !== 'twin-nova-mongo-backup' || !archive.collections || typeof archive.collections !== 'object') {
+    throw new Error('Not a valid MongoDB backup archive.');
+  }
+  for (const req of ['users', 'app_settings', 'attendance_days', 'leaves']) {
+    if (!Array.isArray(archive.collections[req])) {
+      throw new Error(`MongoDB backup archive missing required collection: ${req}`);
     }
   }
-  return destPath;
+  const hasAdmin = archive.collections.users.some(u => u && u.role === 'admin' && u.active !== false && u.hash);
+  if (!hasAdmin) {
+    throw new Error('MongoDB backup archive has no active admin with a password.');
+  }
+  return { ok: true, userCount: archive.collections.users.length, collections: Object.keys(archive.collections).length };
+}
+
+async function restoreMongoArchiveToConn(targetConn, archive) {
+  validateMongoArchive(archive);
+  await targetConn.withTransaction(async () => {
+    const sOpt = targetConn.getActiveSession() ? { session: targetConn.getActiveSession() } : {};
+    for (const name of ALL_COLLECTIONS) {
+      const col = targetConn.collection(name);
+      await col.deleteMany({}, sOpt);
+      const docs = archive.collections[name];
+      if (Array.isArray(docs) && docs.length) {
+        // Reconstruct Date objects for TTL fields if serialized as ISO strings
+        const hydrated = docs.map(doc => {
+          const copy = { ...doc };
+          if ((name === 'sessions' || name === 'password_resets') && copy.expiresAt && typeof copy.expiresAt === 'string') {
+            copy.expiresAt = new Date(copy.expiresAt);
+          }
+          return copy;
+        });
+        await col.insertMany(hydrated, sOpt);
+      }
+    }
+  });
 }
 
 function pruneBackups(backupsDir) {
@@ -107,7 +145,7 @@ function pruneBackups(backupsDir) {
       });
     };
     prunePattern(/^db-\d{4}-\d{2}-\d{2}\.json(\.enc)?$/);
-    prunePattern(/^db-\d{4}-\d{2}-\d{2}\.db(\.enc)?$/);
+    prunePattern(/^db-\d{4}-\d{2}-\d{2}\.mongo(\.enc)?$/);
     prunePattern(/^files-\d{4}-\d{2}-\d{2}$/);
   } catch (e) { }
 }
@@ -120,35 +158,33 @@ async function writeBackup(conn, repos, D, dirs, env, date) {
   // 1. Encrypted JSON snapshot (compatibility with Admin UI JSON restore and decrypt-backup.js)
   const jsonBuf = Buffer.from(JSON.stringify(D));
   const jsonName = `db-${date}.json.enc`;
-  const jsonPath = path.join(backupsDir, jsonName);
-  writeFileAtomic(jsonPath, encryptBuf(jsonBuf, pass));
+  writeFileAtomic(path.join(backupsDir, jsonName), encryptBuf(jsonBuf, pass));
 
-  // 2. Encrypted consistent SQLite online backup
-  const dbName = `db-${date}.db.enc`;
-  const dbBackupPath = path.join(backupsDir, dbName);
-  await createSqliteSnapshot(conn, dbBackupPath, pass);
+  // 2. Encrypted consistent MongoDB collection archive
+  const archiveName = `db-${date}.mongo.enc`;
+  const archivePath = path.join(backupsDir, archiveName);
+  const { jsonBuf: archBuf, counts } = await createMongoArchive(conn);
+  const encArch = encryptBuf(archBuf, pass);
+  writeFileAtomic(archivePath, encArch);
 
   // 3. Uploaded files backup (photos and certificates)
   const filesDir = path.join(backupsDir, `files-${date}`);
   const photosCopied = copyDirIfNonEmpty(dirs.photos, path.join(filesDir, 'photos'));
   const certsCopied = copyDirIfNonEmpty(dirs.certs, path.join(filesDir, 'certs'));
 
-  // 4. Record backup metadata in SQLite
-  const counts = repos.getRecordCounts();
-  let dbBytes = 0;
-  try { dbBytes = fs.statSync(dbBackupPath).size; } catch (e) { }
-  repos.logs.recordBackup({
-    filename: dbName,
+  // 4. Record backup metadata in MongoDB
+  await repos.logs.recordBackup({
+    filename: archiveName,
     kind: 'nightly',
     createdAt: Date.now(),
-    sizeBytes: dbBytes,
+    sizeBytes: encArch.length,
     encrypted: true,
     recordCounts: { ...counts, photosCopied, certsCopied },
     note: `json=${jsonName}`
   });
 
   pruneBackups(backupsDir);
-  return jsonName;
+  return archiveName;
 }
 
 async function createSafetyBackup(conn, D, backupsDir, prefix, envOrPass) {
@@ -156,10 +192,11 @@ async function createSafetyBackup(conn, D, backupsDir, prefix, envOrPass) {
   fs.mkdirSync(backupsDir, { recursive: true });
   const ts = Date.now();
   const jsonFile = path.join(backupsDir, `${prefix}-${ts}.json.enc`);
-  const dbFile = path.join(backupsDir, `${prefix}-${ts}.db.enc`);
+  const mongoFile = path.join(backupsDir, `${prefix}-${ts}.mongo.enc`);
   writeFileAtomic(jsonFile, encryptBuf(Buffer.from(JSON.stringify(D)), pass));
-  await createSqliteSnapshot(conn, dbFile, pass);
-  return { jsonFile, dbFile, encrypted: true };
+  const { jsonBuf: archBuf } = await createMongoArchive(conn);
+  writeFileAtomic(mongoFile, encryptBuf(archBuf, pass));
+  return { jsonFile, mongoFile, encrypted: true };
 }
 
 function validateBackupDocument(d) {
@@ -174,31 +211,6 @@ function validateBackupDocument(d) {
   return nd;
 }
 
-function validateSqliteBackupFile(filePath) {
-  if (!fs.existsSync(filePath)) throw new Error('Backup database file does not exist.');
-  const bdb = new Database(filePath, { readonly: true, fileMustExist: true });
-  try {
-    const chk = bdb.prepare('PRAGMA integrity_check').get();
-    if (!chk || chk.integrity_check !== 'ok') {
-      throw new Error('SQLite backup failed integrity check.');
-    }
-    const tables = new Set(
-      bdb.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name)
-    );
-    for (const req of ['users', 'app_settings', 'attendance_days', 'leaves']) {
-      if (!tables.has(req)) throw new Error(`Backup missing required table: ${req}`);
-    }
-    const admin = bdb.prepare(
-      "SELECT id FROM users WHERE role = 'admin' AND active = 1 AND hash != '' LIMIT 1"
-    ).get();
-    if (!admin) throw new Error('SQLite backup has no active admin with a password.');
-    const userCount = bdb.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
-    return { ok: true, userCount };
-  } finally {
-    bdb.close();
-  }
-}
-
 module.exports = {
   MIN_PASSPHRASE_LEN,
   hasPassphrase,
@@ -207,8 +219,9 @@ module.exports = {
   decryptBuf,
   copyDirIfNonEmpty,
   writeBackup,
-  createSqliteSnapshot,
+  createMongoArchive,
+  validateMongoArchive,
+  restoreMongoArchiveToConn,
   createSafetyBackup,
-  validateBackupDocument,
-  validateSqliteBackupFile
+  validateBackupDocument
 };

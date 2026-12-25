@@ -204,7 +204,28 @@ ${codesHtml}` : `
   if (on) {
     UI.on(el('acTfaDisable'), 'click', async () => {
       if (!await UI.confirm(T('account.tfaDisable'), T('account.tfaPwdLabel'), T('btn.yes'), T('btn.no'))) return;
-      const pw = prompt(T('account.tfaPassword'));
+      const pw = await new Promise(resolve => {
+        const dlg = document.createElement('dialog');
+        dlg.className = 'confirm';
+        dlg.setAttribute('aria-label', T('account.tfaDisable'));
+        dlg.innerHTML = `<form method="dialog" style="min-width:260px">
+          <div class="row"><div class="f"><label>${UI.esc(T('account.tfaPassword'))}</label><input type="password" name="password" autocomplete="current-password" required></div></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+            <button type="button" class="sec sm" data-cancel>${UI.esc(T('btn.cancel') || 'Cancel')}</button>
+            <button type="submit" class="no sm">${UI.esc(T('account.tfaDisable'))}</button>
+          </div>
+        </form>`;
+        document.body.appendChild(dlg);
+        const inp = dlg.querySelector('input[type="password"]');
+        const cleanup = () => { try { dlg.close(); } catch (e) {} dlg.remove(); };
+        dlg.querySelector('form').onsubmit = e => { e.preventDefault(); const v = inp.value; cleanup(); resolve(v); };
+        dlg.querySelector('[data-cancel]').onclick = () => { cleanup(); resolve(null); };
+        dlg.onclick = e => { if (e.target === dlg) { cleanup(); resolve(null); } };
+        dlg.addEventListener('cancel', () => { cleanup(); resolve(null); }, { once: true });
+        dlg.showModal();
+        if (UI.enhancePasswordFields) UI.enhancePasswordFields(dlg);
+        inp.focus();
+      });
       if (pw === null) return;
       const res = await App.doAct('tfaDisable', { password: pw }, { msgId: 'acTfaMsg' });
       if (res && res.ok) { lastRecoveryCodes = null; renderTfa(App.D); UI.msg('acTfaMsg', T('account.tfaOffDone'), 'ok'); }

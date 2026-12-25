@@ -463,12 +463,14 @@ body.auth-mode .card.gate h2 { font-size: 24px; letter-spacing: -.02em; margin-b
 .card.gate .row > .f { width: 100%; }
 .card.gate form > h3 { margin-top: 18px; }
 .card.gate .link.sm { padding-left: 0; }
-.card.gate #lgShow { font-size: 12px; padding: 2px 4px; }
-.card.gate #lgPass { padding-right: 104px; }
 .card.gate .gate-brand { font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--blue); margin-bottom: 6px; text-align: center; }
-.card.gate .pw-wrap { position: relative; width: 100%; }
-.card.gate .pw-wrap input { padding-right: 112px; }
-.card.gate .pw-toggle { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; padding: 4px 6px; min-height: 30px; }
+.pw-wrap { position: relative; display: block; width: 100%; }
+.pw-wrap > input { width: 100%; padding-right: 44px; box-sizing: border-box; }
+.pw-toggle { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; min-height: 36px; padding: 0; margin: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--mute); cursor: pointer; box-shadow: none; }
+.pw-toggle:hover { color: var(--head); background: color-mix(in srgb, var(--head) 8%, transparent); }
+.pw-toggle:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; color: var(--head); }
+.pw-toggle .ic { width: 18px; height: 18px; display: block; pointer-events: none; }
+.card.gate .pw-wrap > input { padding-right: 44px; }
 .card.gate input[readonly] { background: var(--panel-2); color: var(--head); font-weight: 600; cursor: default; }
 .card.gate .msg { margin-top: 10px; }
 

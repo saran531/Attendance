@@ -2,6 +2,7 @@
 /* Single sign-on test against a local fake OpenID Connect provider.  Run: node tests/sso.js */
 const { spawn } = require('child_process'), crypto = require('crypto'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
 const ROOT = path.join(__dirname, '..'), APP = 3919, IDP = 3918, BASE = 'http://127.0.0.1:' + APP, ISS = 'http://127.0.0.1:' + IDP, CID = 'client-123';
+const { startTestMongo } = require('./mongo-helper');
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ ' + m); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let r; // shared result variable
@@ -24,9 +25,10 @@ function client() { const jar = {}; const call = async (method, url, body) => { 
 async function sso(email, opts = {}) { next = { email, signer: key.privateKey, aud: CID, exp: 3600, verified: true, ...opts }; const c = client(); r = await c.call('GET', '/api/sso/start'); if (r.status !== 302) return { c, step: 'start', r }; r = await c.call('GET', r.loc); r = await c.call('GET', r.loc.replace(BASE, '')); return { c, r }; }
 
 (async () => {
+  const mongo = await startTestMongo('twin_nova_sso_test');
   await new Promise(r => idp.listen(IDP, '127.0.0.1', r)); const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'att-sso-'));
-  const srv = spawn('node', ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: APP + '', HOST: '127.0.0.1', DATA_DIR: DATA, APP_URL: BASE, OIDC_ISSUER: ISS, OIDC_CLIENT_ID: CID, OIDC_CLIENT_SECRET: 'secret-xyz', OIDC_ALLOW_HTTP: '1', OIDC_NAME: 'Company login' } }); let log = ''; srv.stdout.on('data', d => log += d); srv.stderr.on('data', d => log += d);
-  for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE + '/healthz')).ok) break; } catch (e) { } await sleep(100); }
+  const srv = spawn('node', ['server.js'], { cwd: ROOT, env: { ...process.env, ...mongo.env, PORT: APP + '', HOST: '127.0.0.1', DATA_DIR: DATA, APP_URL: BASE, OIDC_ISSUER: ISS, OIDC_CLIENT_ID: CID, OIDC_CLIENT_SECRET: 'secret-xyz', OIDC_ALLOW_HTTP: '1', OIDC_NAME: 'Company login' } }); let log = ''; srv.stdout.on('data', d => log += d); srv.stderr.on('data', d => log += d);
+  for (let i = 0; i < 80; i++) { try { if ((await fetch(BASE + '/healthz')).ok) break; } catch (e) { } await sleep(150); }
   try {
     const admin = client(); ok((await admin.call('GET', '/api/state')).json.sso === 'Company login', 'login page offers single sign-on'); await admin.call('POST', '/api/setup', { org: 'T', name: 'Ada', username: 'ada', password: 'Admin#1234', region: 'HQ', tz: 'UTC' });
     r = await admin.call('POST', '/api/act', { type: 'addUser', p: { name: 'Sue', username: 'sue', password: 'Sue#123456', email: 'sue@test.local', region: 'HQ' } }); ok(r.status === 200, 'user created');
@@ -43,5 +45,5 @@ async function sso(email, opts = {}) { next = { email, signer: key.privateKey, a
     const c = client(); r = await c.call('GET', '/api/sso/start'); const loc = r.loc; r = await c.call('GET', loc); const cb = r.loc.replace(BASE, ''); r = await c.call('GET', cb.replace(/state=[a-f0-9]+/, 'state=forged')); ok(/sso-error/.test(r.loc), 'forged state is refused');
     r = await c.call('GET', cb); ok(/sso-error/.test(r.loc), 'a used sign-in link cannot be replayed (state is single use)');
   } catch (e) { fail++; console.log(e.stack); }
-  srv.kill(); idp.close(); console.log(`\n${pass} passed, ${fail} failed`); if (fail) console.log(log.split('\n').filter(l => /Error/.test(l)).join('\n')); process.exit(fail ? 1 : 0);
+  srv.kill(); idp.close(); await mongo.stop(); try { fs.rmSync(DATA, { recursive: true, force: true }); } catch (e) { } console.log(`\n${pass} passed, ${fail} failed`); if (fail) console.log(log.split('\n').filter(l => /Error/.test(l)).join('\n')); process.exit(fail ? 1 : 0);
 })();

@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { chromium } = require('playwright');
+const { startTestMongo } = require('./mongo-helper');
 
 const ROOT = path.join(__dirname, '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -32,20 +33,21 @@ async function launchBrowser() {
 }
 
 (async () => {
+  const mongo = await startTestMongo('twin_nova_acct_e2e');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'att-acct-e2e-'));
   const port = 3983;
   const base = 'http://127.0.0.1:' + port + '/';
   const env = {
     ...process.env,
+    ...mongo.env,
     PORT: String(port),
     HOST: '127.0.0.1',
-    DATA_DIR: path.join(tmp, 'data'),
-    DB_PATH: path.join(tmp, 'db', 'attendance.db')
+    DATA_DIR: path.join(tmp, 'data')
   };
   const srv = spawn('node', ['server.js'], { cwd: ROOT, env, stdio: 'ignore' });
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 80; i++) {
     try { if ((await fetch(base + 'healthz')).ok) break; } catch (e) { }
-    await sleep(100);
+    await sleep(150);
   }
 
   const br = await launchBrowser();
@@ -248,6 +250,7 @@ async function launchBrowser() {
   } finally {
     await br.close();
     srv.kill();
+    await mongo.stop();
     await sleep(400);
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { }
   }

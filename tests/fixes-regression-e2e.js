@@ -14,7 +14,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const Database = require('better-sqlite3');
+const { MongoClient } = require('mongodb');
+const { startTestMongo } = require('./mongo-helper');
 const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
@@ -81,16 +82,16 @@ function apiClient(base) {
   };
 }
 
-async function startServer(port, dataDir, dbPath) {
+async function startServer(port, dataDir, mongoEnv) {
   const base = `http://127.0.0.1:${port}/`;
   const srv = spawn('node', ['server.js'], {
     cwd: ROOT,
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DB_PATH: dbPath, SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '', MAIL_FROM: '', BACKUP_PASSPHRASE: 'fix-regression-passphrase-32chars!' },
+    env: { ...process.env, ...mongoEnv, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, SMTP_HOST: '', SMTP_USER: '', SMTP_PASS: '', MAIL_FROM: '', BACKUP_PASSPHRASE: 'fix-regression-passphrase-32chars!' },
     stdio: 'ignore'
   });
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 80; i++) {
     try { if ((await fetch(base + 'healthz')).ok) return { srv, base }; } catch (_) {}
-    await sleep(100);
+    await sleep(150);
   }
   try { srv.kill(); } catch (_) {}
   throw new Error('Server failed to start');
@@ -119,11 +120,13 @@ async function uiLogin(page, base, username, password) {
 function addDays(ds, n) { const d = new Date(ds + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 
 (async () => {
+  const mongo = await startTestMongo('twin_nova_fixes_e2e');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'att-fixes-reg-'));
   const dataDir = path.join(tmp, 'data');
-  const dbPath = path.join(tmp, 'db', 'attendance.db');
   const port = 3981;
-  let srvObj = await startServer(port, dataDir, dbPath);
+  let srvObj = await startServer(port, dataDir, mongo.env);
+  const mc = new MongoClient(mongo.uri); await mc.connect();
+  const mdb = mc.db(mongo.dbName);
   let browser = await launchBrowser();
   const jsErrors = [];
 
@@ -212,44 +215,41 @@ function addDays(ds, n) { const d = new Date(ds + 'T12:00:00Z'); d.setUTCDate(d.
     // ---------------------------------------------------------
     console.log('\n=== FIX 3: Clock-out note deduplication ===');
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-    const qNote = uid => {
-      const db = new Database(dbPath, { readonly: true });
-      try { const r = db.prepare('SELECT note FROM attendance_days WHERE uid=? AND date=?').get(uid, today); return r ? r.note : null; }
-      finally { db.close(); }
+    const qNote = async uid => {
+      const r = await mdb.collection('attendance_days').findOne({ uid, date: today });
+      return r ? r.note : null;
     };
     // 1. Same note
     await empApis.emp1.act('punch', { mode: 'Office', note: 'Client meeting' });
     await empApis.emp1.act('punch', { mode: 'Office', note: 'Client meeting' });
-    ok(qNote(emp1) === 'Client meeting', 'Same note kept once', qNote(emp1));
+    ok((await qNote(emp1)) === 'Client meeting', 'Same note kept once', await qNote(emp1));
     // 2. Clock In note, Clock Out empty
     await empApis.emp2.act('punch', { mode: 'Office', note: 'Morning standup' });
     await empApis.emp2.act('punch', { mode: 'Office', note: '' });
-    ok(qNote(emp2) === 'Morning standup', 'Clock-in note preserved when clock-out empty', qNote(emp2));
+    ok((await qNote(emp2)) === 'Morning standup', 'Clock-in note preserved when clock-out empty', await qNote(emp2));
     // 3. Clock In empty, Clock Out note
     await empApis.emp3.act('punch', { mode: 'Office', note: '' });
     await empApis.emp3.act('punch', { mode: 'Office', note: 'Wrapped release' });
-    ok(qNote(emp3) === 'Wrapped release', 'Clock-out note saved when clock-in empty', qNote(emp3));
+    ok((await qNote(emp3)) === 'Wrapped release', 'Clock-out note saved when clock-in empty', await qNote(emp3));
     // 4. Different notes
     await empApis.emp4.act('punch', { mode: 'Office', note: 'Design review' });
     await empApis.emp4.act('punch', { mode: 'Office', note: 'Deployed hotfix' });
-    ok(qNote(emp4) === 'Design review · Deployed hotfix', 'Different notes preserved with separator', qNote(emp4));
+    ok((await qNote(emp4)) === 'Design review · Deployed hotfix', 'Different notes preserved with separator', await qNote(emp4));
     // 5. Same note with surrounding whitespace
     await empApis.emp5.act('punch', { mode: 'Office', note: 'Client meeting' });
     await empApis.emp5.act('punch', { mode: 'Office', note: '  Client meeting  ' });
-    ok(qNote(emp5) === 'Client meeting', 'Identical note with whitespace not duplicated', qNote(emp5));
+    ok((await qNote(emp5)) === 'Client meeting', 'Identical note with whitespace not duplicated', await qNote(emp5));
     // Manager personal note check
     await empApis.mgr1.act('punch', { mode: 'Office', note: 'Mgr sync' });
     await empApis.mgr1.act('punch', { mode: 'Office', note: 'Mgr sync' });
-    ok(qNote(mgrId) === 'Mgr sync', 'Manager personal clock-out note not duplicated', qNote(mgrId));
+    ok((await qNote(mgrId)) === 'Mgr sync', 'Manager personal clock-out note not duplicated', await qNote(mgrId));
 
-    // Restart server & confirm Fix 1 + Fix 3 persistence in SQLite
+    // Restart server & confirm Fix 1 + Fix 3 persistence in MongoDB
     await stopServer(srvObj);
-    srvObj = await startServer(port, dataDir, dbPath);
-    const dbCheck = new Database(dbPath, { readonly: true });
-    const emp1ActiveAfter = dbCheck.prepare('SELECT active FROM users WHERE id=?').get(emp1).active;
-    const emp1NoteAfter = dbCheck.prepare('SELECT note FROM attendance_days WHERE uid=? AND date=?').get(emp1, today).note;
-    dbCheck.close();
-    ok(emp1ActiveAfter === 1 && emp1NoteAfter === 'Client meeting', 'Fix 1 & Fix 3 persisted across server restart');
+    srvObj = await startServer(port, dataDir, mongo.env);
+    const emp1ActiveAfter = (await mdb.collection('users').findOne({ id: emp1 })).active;
+    const emp1NoteAfter = (await mdb.collection('attendance_days').findOne({ uid: emp1, date: today })).note;
+    ok(emp1ActiveAfter === true && emp1NoteAfter === 'Client meeting', 'Fix 1 & Fix 3 persisted across server restart');
 
     // ---------------------------------------------------------
     // FIX 5: Leave balance preview warning, status mapping & rejection comment
@@ -269,19 +269,20 @@ function addDays(ds, n) { const d = new Date(ds + 'T12:00:00Z'); d.setUTCDate(d.
     await empApis.emp1.act('leaveReq', { kind: 'Casual Leave', from: d1, to: d1, part: 'full', reason: 'Need day off' });
     await empApis.emp1.act('leaveReq', { kind: 'Casual Leave', from: d2, to: d2, part: 'am', reason: 'Morning checkup' });
     // Insert pending2 & revoked leave simulation rows directly in isolated temp DB so Casual Leave 2-day balance stays intact
-    const dbW = new Database(dbPath);
-    const lvRows = dbW.prepare('SELECT id, date_from FROM leaves WHERE uid=? ORDER BY date_from').all(emp1);
+    const lvRows = await mdb.collection('leaves').find({ uid: emp1 }).sort({ date_from: 1 }).toArray();
     const [lvRej, lvHalf] = lvRows;
     const lvP2Id = 'L_sim_p2';
     const lvRevId = 'L_sim_rev';
-    dbW.prepare('INSERT INTO leaves (id, uid, kind, date_from, date_to, part, reason, created, by_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(lvP2Id, emp1, 'Casual Leave', d3, d3, 'full', 'HR review leave', Date.now(), emp1);
-    dbW.prepare('INSERT INTO leaves (id, uid, kind, date_from, date_to, part, reason, created, by_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(lvRevId, emp1, 'Casual Leave', d4, d4, 'full', 'Revoked test', Date.now(), emp1);
-    dbW.prepare('INSERT INTO decisions (uid, dec_key, status, by_uid, at, comment, stage, revoked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(emp1, 'lv_' + lvP2Id, 'pending2', mgrId, Date.now(), 'Forwarded to HR', 2, 0);
-    dbW.prepare('INSERT INTO decisions (uid, dec_key, status, by_uid, at, comment, stage, revoked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(emp1, 'lv_' + lvRevId, 'rejected', mgrId, Date.now(), 'Revoked after roster change', 1, 1);
-    dbW.close();
-    // Restart so server reloads DB state, then process lvRej & lvHalf through real Manager API
+    await mdb.collection('leaves').insertMany([
+      { id: lvP2Id, uid: emp1, kind: 'Casual Leave', date_from: d3, date_to: d3, part: 'full', reason: 'HR review leave', created: Date.now(), by_uid: emp1, cert: null },
+      { id: lvRevId, uid: emp1, kind: 'Casual Leave', date_from: d4, date_to: d4, part: 'full', reason: 'Revoked test', created: Date.now(), by_uid: emp1, cert: null }
+    ]);
+    await mdb.collection('decisions').insertMany([
+      { uid: emp1, dec_key: 'lv_' + lvP2Id, status: 'pending2', by_uid: mgrId, at: Date.now(), comment: 'Forwarded to HR', stage: 2, revoked: false, prev: null, chain: null },
+      { uid: emp1, dec_key: 'lv_' + lvRevId, status: 'rejected', by_uid: mgrId, at: Date.now(), comment: 'Revoked after roster change', stage: 1, revoked: true, prev: null, chain: null }
+    ]);
     await stopServer(srvObj);
-    srvObj = await startServer(port, dataDir, dbPath);
+    srvObj = await startServer(port, dataDir, mongo.env);
     await empApis.mgr1.login('mgr1', 'FinalPass123!');
     await empApis.mgr1.act('decide', { uid: emp1, key: 'lv_' + lvRej.id, status: 'rejected', comment: 'Release freeze week' });
     await empApis.mgr1.act('decide', { uid: emp1, key: 'lv_' + lvHalf.id, status: 'approved', comment: 'Approved half day' });
@@ -465,6 +466,9 @@ function addDays(ds, n) { const d = new Date(ds + 'T12:00:00Z'); d.setUTCDate(d.
   } finally {
     await browser.close();
     await stopServer(srvObj);
+    await mc.close();
+    await mongo.stop();
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
   }
 
   console.log(`\nFixes Regression E2E: ${pass} passed, ${fail} failed. Shots in ${SHOT_DIR}`);

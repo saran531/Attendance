@@ -3,6 +3,7 @@
    Run with:  node tests/api.js   (needs Node 18+; no browser required) */
 const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
 const ROOT = path.join(__dirname, '..'), { totp } = require(path.join(ROOT, 'lib/util.js'));
+const { startTestMongo } = require('./mongo-helper');
 const PORT = 3917, BASE = 'http://127.0.0.1:' + PORT, SMTP = 2917, DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'att-test-'));
 let pass = 0, fail = 0; const failures = [];
 const ok = (c, m) => { if (c) pass++; else { fail++; failures.push(m); console.log('  ✗ ' + m); } };
@@ -47,12 +48,13 @@ const nextDow = (k, w) => { let d = k; while (dowOf(d) !== w) d = addDays(d, 1);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function main() {
+  const mongo = await startTestMongo('twin_nova_api_test');
   await new Promise(r => sink.listen(SMTP, '127.0.0.1', r));
-  const env = { ...process.env, PORT: PORT + '', HOST: '127.0.0.1', DATA_DIR: DATA, SMTP_HOST: '127.0.0.1', SMTP_PORT: SMTP + '', SMTP_SECURE: '0', MAIL_FROM: 'att@test.local', APP_URL: BASE, CHANNEL_SECRET: 'chan-secret', BACKUP_PASSPHRASE: 'test-pass' };
+  const env = { ...process.env, ...mongo.env, PORT: PORT + '', HOST: '127.0.0.1', DATA_DIR: DATA, SMTP_HOST: '127.0.0.1', SMTP_PORT: SMTP + '', SMTP_SECURE: '0', MAIL_FROM: 'att@test.local', APP_URL: BASE, CHANNEL_SECRET: 'chan-secret', BACKUP_PASSPHRASE: 'test-pass' };
   const srv = spawn('node', ['server.js'], { cwd: ROOT, env }); let log = ''; srv.stdout.on('data', d => log += d); srv.stderr.on('data', d => log += d);
-  for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE + '/healthz')).ok) break; } catch (e) { } await sleep(100); }
+  for (let i = 0; i < 80; i++) { try { if ((await fetch(BASE + '/healthz')).ok) break; } catch (e) { } await sleep(150); }
   try { await run(); } catch (e) { fail++; failures.push('CRASH: ' + e.stack); console.log(e.stack); }
-  srv.kill(); sink.close(); if (/Error|TypeError|ReferenceError/.test(log)) console.log('Server log had errors:\n' + log.split('\n').filter(l => /Error/.test(l)).slice(0, 8).join('\n'));
+  srv.kill(); sink.close(); await mongo.stop(); try { fs.rmSync(DATA, { recursive: true, force: true }); } catch (e) { } if (/Error|TypeError|ReferenceError/.test(log)) console.log('Server log had errors:\n' + log.split('\n').filter(l => /Error/.test(l)).slice(0, 8).join('\n'));
   console.log(`\n${pass} passed, ${fail} failed`); if (fail) { console.log(failures.join('\n')); process.exit(1); }
 }
 
@@ -218,7 +220,7 @@ async function run() {
   const exit = addDays(today, -1); eq(await admin.err('updUser', { id: lee, dept: '', region: 'Kuala Lumpur', role: 'staff', active: true, exitDate: exit }), '', 'last working day set'); await admin.refresh(); eq(admin.state.users[lee].active, false, 'person who left is inactive'); eq(admin.state.users[lee].exitDate, exit, 'exit date stored');
   r = await admin.act('reportRun', { spec: { source: 'payroll', period: 'thisMonth' } }); ok(r.json.data.rows.some(x => x.name === 'Lee KL') || addDays(today, -1).slice(0, 7) !== today.slice(0, 7), 'leaver still appears in payroll for the month they left'); eq((await client().login('lee', 'Lee#Changed9')).status, 401, 'leaver cannot sign in');
   r = await again.act('myData'); ok(r.json.data && r.json.data.profile && !('hash' in r.json.data.profile) && !('tfa' in r.json.data.profile), 'own data export has no secrets'); r = await admin.act('health'); ok(r.json.data.people >= 6 && r.json.data.encryptedBackups === true, 'health page'); eq((await again.act('health')).status, 400, 'staff cannot see health');
-  r = await admin.act('runMaintenance'); ok(/\.json\.enc$/.test(r.json.data.backup), 'encrypted backup written'); const bk = fs.readdirSync(path.join(DATA, 'backups')).find(f => /\.enc$/.test(f)); ok(!!bk && fs.readFileSync(path.join(DATA, 'backups', bk)).slice(0, 7).toString() === 'ATTENC1', 'backup file is encrypted');
+  r = await admin.act('runMaintenance'); ok(/\.(mongo|json)\.enc$/.test(r.json.data.backup), 'encrypted backup written'); const bk = fs.readdirSync(path.join(DATA, 'backups')).find(f => /\.enc$/.test(f)); ok(!!bk && fs.readFileSync(path.join(DATA, 'backups', bk)).slice(0, 7).toString() === 'ATTENC1', 'backup file is encrypted');
   eq(await admin.err('erasePerson', { id: lee, confirm: 'wrong' }), 'Type their username to confirm.', 'erase needs confirmation'); eq(await admin.err('erasePerson', { id: lee, confirm: 'lee' }), '', 'person erased'); await admin.refresh(); eq(admin.state.users[lee].name, 'Erased person', 'personal details removed'); eq(await admin.err('erasePerson', { id: ids.ada || Object.values(admin.state.users).find(u => u.username === 'ada').id, confirm: 'ada' }), 'You cannot erase yourself or the last admin.', 'cannot erase yourself');
   r = await admin.act('seedList'); ok(Array.isArray(r.json.data) && r.json.data.length >= 3, 'template list works');
   has(await admin.err('seedApply', { name: 'leave-types-template.json' }), 'already have leave types', 'templates do not overwrite your leave types by accident'); r = await admin.act('seedApply', { name: 'holidays-india-2026-27.json' }); has(r.json.msg, 'Added 0', 'holiday template skips locations you have not created'); has(r.json.msg, 'India', 'and names them');

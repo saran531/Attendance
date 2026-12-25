@@ -12,7 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { util } = require('../public/core.js');
-const { openDatabase, resolveDbPath } = require('../database/connection');
+const { createMongoConnection } = require('../database/connection');
+const { initializeDatabase } = require('../database/initialize');
 const createRepositories = require('../database/repositories');
 const backupMod = require('../database/backup');
 
@@ -24,14 +25,10 @@ try {
 } catch (e) { }
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
-const DB_PATH = resolveDbPath(process.env, path.join(__dirname, '..'));
 const TZ = 'Asia/Calcutta';
 const PASSWORD = 'Demo#12345';
 const RESET = process.argv.includes('--reset');
-const conn = openDatabase(DB_PATH);
-const repos = createRepositories(conn);
-const seed = repos.loadFullState();
-const D = util.normalise(seed);
+let conn, repos, seed, D;
 const now = Date.now();
 const today = util.parts(now, TZ).date;
 const stamp = new Date(now).toISOString().replace(/[:.]/g, '-');
@@ -72,6 +69,11 @@ function decision(uid, key, by, status, when) {
 }
 
 (async () => {
+  conn = createMongoConnection(process.env);
+  await initializeDatabase(conn);
+  repos = createRepositories(conn);
+  seed = await repos.loadFullState();
+  D = util.normalise(seed);
   // ---- additive settings -------------------------------------------------
   const S = D.settings;
   S.depts = [...new Set([...(S.depts || []), 'Engineering', 'Design', 'People Ops', 'Finance'])];
@@ -210,12 +212,12 @@ function decision(uid, key, by, status, when) {
 
   // ---- save with a pre-seed backup ---------------------------------------
   const backupsDir = path.join(DATA_DIR, 'backups');
-  const safety = await backupMod.createSafetyBackup(conn, seed, backupsDir, 'pre-demo-' + stamp);
-  repos.replaceFullState(D);
-  conn.close();
+  const safety = await backupMod.createSafetyBackup(conn, seed, backupsDir, 'pre-demo-' + stamp, process.env);
+  await repos.replaceFullState(D, { initSource: 'demo-seed' });
+  await conn.close();
 
-  console.log('Demo workspace added to SQLite database: ' + DB_PATH);
-  console.log('Backup before seeding: ' + safety.dbFile);
+  console.log('Demo workspace added to MongoDB database: ' + conn.dbName);
+  console.log('Backup before seeding: ' + safety.mongoFile);
   console.log('');
   console.log('  Administrator  demo.admin     / ' + PASSWORD);
   console.log('  HR             demo.hr        / ' + PASSWORD);
@@ -224,4 +226,4 @@ function decision(uid, key, by, status, when) {
   console.log('  Employee       demo.riya      / ' + PASSWORD);
   console.log('');
   console.log('Yogesh (yogesh31) was not changed.');
-})().catch(err => { try { conn.close(); } catch (e) { } console.error(err); process.exit(1); });
+})().catch(async err => { try { if (conn) await conn.close(); } catch (e) { } console.error(err); process.exit(1); });

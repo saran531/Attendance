@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { chromium } = require('playwright');
+const { startTestMongo } = require('./mongo-helper');
 
 const ROOT = path.join(__dirname, '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -55,11 +56,11 @@ async function getRowCells(page, paneSel, nameText) {
 }
 
 (async () => {
+  const mongo = await startTestMongo('twin_nova_brk_e2e');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'att-brk-e2e-'));
   const port = 3985;
-  const dbPath = path.join(tmp, 'db', 'attendance.db');
   const dataDir = path.join(tmp, 'data');
-  let srvObj = await startServer(port, { DATA_DIR: dataDir, DB_PATH: dbPath });
+  let srvObj = await startServer(port, { ...mongo.env, DATA_DIR: dataDir });
   const base = srvObj.base;
   const br = await launchBrowser();
   const errs = [];
@@ -252,7 +253,7 @@ async function getRowCells(page, paneSel, nameText) {
     // 9. Restart server to verify SQLite persistence of clock-in & break start/end times
     srvObj.srv.kill();
     await sleep(300);
-    srvObj = await startServer(port, { DATA_DIR: dataDir, DB_PATH: dbPath });
+    srvObj = await startServer(port, { ...mongo.env, DATA_DIR: dataDir });
 
     await a.goto(base + '#hr-home');
     await a.reload();
@@ -268,6 +269,7 @@ async function getRowCells(page, paneSel, nameText) {
   } finally {
     await br.close();
     srvObj.srv.kill();
+    await mongo.stop();
     await sleep(400);
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { }
   }

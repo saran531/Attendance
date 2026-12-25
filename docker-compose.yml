@@ -5,7 +5,6 @@ services:
     env_file: .env
     environment:
       DATA_DIR: /data
-      DB_PATH: /data/attendance.db
       TRUST_PROXY: "1"
     volumes:
       - ./data:/data

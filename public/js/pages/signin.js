@@ -31,10 +31,13 @@ function resetTokenFromUrl() {
 function wirePwToggle(btnId, inpId) {
   const show = el(btnId), inp = el(inpId);
   if (!show || !inp) return;
+  if (UI.enhancePasswordFields) {
+    UI.enhancePasswordFields(inp);
+    return;
+  }
   show.onclick = () => {
     const revealed = inp.type === 'text';
     inp.type = revealed ? 'password' : 'text';
-    show.textContent = revealed ? T('signin.showPassword') : T('signin.hidePassword');
     show.setAttribute('aria-pressed', revealed ? 'false' : 'true');
   };
 }
@@ -63,10 +66,7 @@ function renderPane(paneId, html) {
 
 function bindSignInForm() {
   const form = el('lgForm'); if (!form) return;
-  const show = el('lgShow'); const inp = el('lgPass');
-  if (show && inp) {
-    show.onclick = () => { const revealed = inp.type === 'text'; inp.type = revealed ? 'password' : 'text'; show.textContent = revealed ? T('signin.showPassword') : T('signin.hidePassword'); };
-  }
+  wirePwToggle('lgShow', 'lgPass');
   UI.on(form, 'submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
@@ -143,7 +143,7 @@ function renderSignIn(D) {
   <h2>${T('signin.title')}</h2>
   <form id="lgForm">
     <div class="row"><label>${T('signin.username')}</label><input id="lgUser" name="username" type="text" autocapitalize="none" required minlength="2"></div>
-    <div class="row"><label>${T('signin.password')}</label><div style="position:relative"><input id="lgPass" name="password" type="password" required minlength="6"><button type="button" id="lgShow" class="link sm" style="position:absolute;right:8px;top:10px">${T('signin.showPassword')}</button></div></div>
+    <div class="row"><label>${T('signin.password')}</label><div class="pw-wrap"><input id="lgPass" name="password" type="password" required minlength="6" autocomplete="current-password"><button type="button" id="lgShow" class="pw-toggle" aria-label="${T('signin.showPassword')}" aria-pressed="false"></button></div></div>
     <div class="row" style="margin-top:8px"><button type="submit" class="pri big">${T('signin.btn')}</button></div>
   </form>
   <div style="margin-top:12px">${ssoBtn}</div>
@@ -374,14 +374,14 @@ async function renderReset() {
       <label for="rsNew">New Password</label>
       <div class="pw-wrap">
         <input id="rsNew" name="password" type="password" required minlength="${minLen}" autocomplete="new-password">
-        <button type="button" id="rsShow1" class="link sm pw-toggle" aria-pressed="false">${T('signin.showPassword')}</button>
+        <button type="button" id="rsShow1" class="pw-toggle" aria-label="${T('signin.showPassword')}" aria-pressed="false"></button>
       </div>
     </div>
     <div class="row">
       <label for="rsConfirm">Confirm Password</label>
       <div class="pw-wrap">
         <input id="rsConfirm" name="confirm" type="password" required minlength="${minLen}" autocomplete="new-password">
-        <button type="button" id="rsShow2" class="link sm pw-toggle" aria-pressed="false">${T('signin.showPassword')}</button>
+        <button type="button" id="rsShow2" class="pw-toggle" aria-label="${T('signin.showPassword')}" aria-pressed="false"></button>
       </div>
     </div>
     <p class="note" style="margin:0 0 12px">Use at least ${minLen} characters.</p>
@@ -438,6 +438,7 @@ async function renderReset() {
 }
 
 function renderSetup(D) {
+  const needToken = !!(D && D.setupTokenRequired);
   const html = `
 <div class="card gate">
   <h2>${T('setup.title')}</h2>
@@ -448,6 +449,7 @@ function renderSetup(D) {
     <div class="row"><label>${T('setup.adminPass')}</label><input id="suPass" name="password" type="password" required minlength="6"></div>
     <div class="row"><label>${T('setup.adminEmail')}</label><input id="suEmail" name="email" type="email"></div>
     <div class="row"><label>${T('setup.location')}</label><input id="suRegion" name="region" type="text" required></div>
+    ${needToken ? '<div class="row"><label for="suToken">Setup token</label><input id="suToken" name="setupToken" type="password" autocomplete="off" required placeholder="Provided by deployment operator"></div>' : ''}
     <div style="margin-top:10px"><button type="submit" class="pri big">${T('setup.btn')}</button></div>
   </form>
   <div id="suMsg" class="msg"></div>
@@ -457,6 +459,7 @@ function renderSetup(D) {
     e.preventDefault();
     const fd = new FormData(el('suForm'));
     const b = { org: fd.get('org'), name: fd.get('name'), username: fd.get('username'), password: fd.get('password'), email: fd.get('email') || '', region: fd.get('region') };
+    if (needToken) b.setupToken = String(fd.get('setupToken') || '').trim();
     msg('suMsg', '', 'info');
     try {
       await API.setup(b);

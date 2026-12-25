@@ -1,214 +1,166 @@
 'use strict';
+/* MongoDB repository for audit_logs, mail_logs, job_state, notifications,
+   announcements, and backup_metadata. */
 
-module.exports = function createLogsRepo(db) {
-  const stmtInsertAudit = db.prepare('INSERT INTO audit_logs (at, by_uid, action, detail) VALUES (?, ?, ?, ?)');
-  const stmtPruneAuditBefore = db.prepare('DELETE FROM audit_logs WHERE at < ?');
-  const stmtTrimAudit = db.prepare(
-    'DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY id DESC LIMIT ?)'
-  );
-  const stmtClearAudit = db.prepare('DELETE FROM audit_logs');
-  const stmtGetAudit = db.prepare('SELECT at, by_uid, action, detail FROM audit_logs ORDER BY id DESC LIMIT ?');
+module.exports = function createLogsRepo(conn) {
+  const sOpt = () => { const s = conn.getActiveSession(); return s ? { session: s } : {}; };
+  const col = name => conn.collection(name);
 
-  const stmtInsertMail = db.prepare(
-    'INSERT INTO mail_logs (at, to_addr, subject, kind, status, err) VALUES (?, ?, ?, ?, ?, ?)'
-  );
-  const stmtPruneMailBefore = db.prepare('DELETE FROM mail_logs WHERE at < ?');
-  const stmtTrimMail = db.prepare(
-    'DELETE FROM mail_logs WHERE id NOT IN (SELECT id FROM mail_logs ORDER BY id DESC LIMIT ?)'
-  );
-  const stmtClearMail = db.prepare('DELETE FROM mail_logs');
-  const stmtGetMail = db.prepare('SELECT at, to_addr, subject, kind, status, err FROM mail_logs ORDER BY id DESC LIMIT ?');
-
-  const stmtUpsertJobState = db.prepare(
-    'INSERT INTO job_state (job_key, ran_at) VALUES (?, ?) ON CONFLICT(job_key) DO UPDATE SET ran_at = excluded.ran_at'
-  );
-  const stmtPruneJobStateBefore = db.prepare('DELETE FROM job_state WHERE ran_at < ?');
-  const stmtClearJobState = db.prepare('DELETE FROM job_state');
-  const stmtGetJobState = db.prepare('SELECT job_key, ran_at FROM job_state');
-
-  const stmtUpsertNote = db.prepare(`
-    INSERT INTO notifications (id, uid, at, kind, title, body, read, ref, archived)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(uid, id) DO UPDATE SET
-      at = excluded.at, kind = excluded.kind, title = excluded.title,
-      body = excluded.body, read = excluded.read, ref = excluded.ref, archived = excluded.archived
-  `);
-  const stmtTrimUserNotes = db.prepare(
-    'DELETE FROM notifications WHERE uid = ? AND id NOT IN (SELECT id FROM notifications WHERE uid = ? ORDER BY at DESC, id DESC LIMIT ?)'
-  );
-  const stmtDeleteUserNotes = db.prepare('DELETE FROM notifications WHERE uid = ?');
-  const stmtClearNotes = db.prepare('DELETE FROM notifications');
-  const stmtGetNotes = db.prepare('SELECT * FROM notifications ORDER BY uid, at, id');
-
-  const stmtUpsertAnnounce = db.prepare(`
-    INSERT INTO announcements (id, title, body, until, audience_json, by_uid, created)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      title = excluded.title, body = excluded.body, until = excluded.until,
-      audience_json = excluded.audience_json, by_uid = excluded.by_uid, created = excluded.created
-  `);
-  const stmtDeleteAnnounce = db.prepare('DELETE FROM announcements WHERE id = ?');
-  const stmtPruneAnnounceBefore = db.prepare("DELETE FROM announcements WHERE until != '' AND until < ?");
-  const stmtClearAnnounce = db.prepare('DELETE FROM announcements');
-  const stmtGetAnnounce = db.prepare('SELECT * FROM announcements');
-
-  const stmtUpsertBackupMeta = db.prepare(`
-    INSERT INTO backup_metadata (filename, kind, created_at, size_bytes, encrypted, record_counts_json, note)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(filename) DO UPDATE SET
-      kind = excluded.kind, created_at = excluded.created_at, size_bytes = excluded.size_bytes,
-      encrypted = excluded.encrypted, record_counts_json = excluded.record_counts_json, note = excluded.note
-  `);
-  const stmtGetBackupMeta = db.prepare('SELECT * FROM backup_metadata ORDER BY created_at DESC LIMIT ?');
-  const stmtDeleteBackupMeta = db.prepare('DELETE FROM backup_metadata WHERE filename = ?');
-
-  function addAudit(entry) {
-    stmtInsertAudit.run(entry.at || Date.now(), entry.by || '', entry.action || '', entry.detail || '');
-    stmtTrimAudit.run(20000);
+  async function addAudit(entry) {
+    const opts = sOpt();
+    await col('audit_logs').insertOne({
+      at: entry.at || Date.now(),
+      by_uid: entry.by || '',
+      action: entry.action || '',
+      detail: String(entry.detail || '').slice(0, 300)
+    }, opts);
   }
-  function pruneAuditBefore(cutoffAt) {
-    return stmtPruneAuditBefore.run(cutoffAt).changes;
+  async function pruneAuditBefore(cutoffAt) {
+    return (await col('audit_logs').deleteMany({ at: { $lt: cutoffAt } }, sOpt())).deletedCount;
   }
-  function replaceAllAudit(list) {
-    stmtClearAudit.run();
-    (list || []).slice(-20000).forEach(a => {
-      if (a) stmtInsertAudit.run(a.at || Date.now(), a.by || '', a.action || '', String(a.detail || '').slice(0, 300));
-    });
+  async function replaceAllAudit(list) {
+    const opts = sOpt();
+    await col('audit_logs').deleteMany({}, opts);
+    const docs = (list || []).slice(-20000).filter(Boolean).map(a => ({
+      at: a.at || Date.now(), by_uid: a.by || '', action: a.action || '', detail: String(a.detail || '').slice(0, 300)
+    }));
+    if (docs.length) await col('audit_logs').insertMany(docs, opts);
   }
-  function loadAudit(limit = 20000) {
-    return stmtGetAudit.all(limit).reverse().map(r => ({ at: r.at, by: r.by_uid, action: r.action, detail: r.detail }));
+  async function loadAudit(limit = 20000) {
+    const rows = await col('audit_logs').find({}, sOpt()).sort({ at: -1, _id: -1 }).limit(limit).toArray();
+    return rows.reverse().map(r => ({ at: r.at, by: r.by_uid || '', action: r.action, detail: r.detail || '' }));
   }
 
-  function addMailLog(entry) {
-    stmtInsertMail.run(entry.at || Date.now(), entry.to || '', entry.subject || '', entry.kind || '', entry.status || '', entry.err || '');
-    stmtTrimMail.run(2000);
+  async function addMailLog(entry) {
+    await col('mail_logs').insertOne({
+      at: entry.at || Date.now(),
+      to_addr: entry.to || '',
+      subject: entry.subject || '',
+      kind: entry.kind || '',
+      status: entry.status || '',
+      err: entry.err || ''
+    }, sOpt());
   }
-  function pruneMailBefore(cutoffAt) {
-    return stmtPruneMailBefore.run(cutoffAt).changes;
+  async function pruneMailBefore(cutoffAt) {
+    return (await col('mail_logs').deleteMany({ at: { $lt: cutoffAt } }, sOpt())).deletedCount;
   }
-  function replaceAllMailLog(list) {
-    stmtClearMail.run();
-    (list || []).slice(-2000).forEach(m => {
-      if (m) stmtInsertMail.run(m.at || Date.now(), m.to || '', m.subject || '', m.kind || '', m.status || '', m.err || '');
-    });
+  async function replaceAllMailLog(list) {
+    const opts = sOpt();
+    await col('mail_logs').deleteMany({}, opts);
+    const docs = (list || []).slice(-2000).filter(Boolean).map(m => ({
+      at: m.at || Date.now(), to_addr: m.to || '', subject: m.subject || '', kind: m.kind || '', status: m.status || '', err: m.err || ''
+    }));
+    if (docs.length) await col('mail_logs').insertMany(docs, opts);
   }
-  function loadMailLog(limit = 2000) {
-    return stmtGetMail.all(limit).reverse().map(r => ({ at: r.at, to: r.to_addr, subject: r.subject, kind: r.kind, status: r.status, err: r.err }));
+  async function loadMailLog(limit = 2000) {
+    const rows = await col('mail_logs').find({}, sOpt()).sort({ at: -1, _id: -1 }).limit(limit).toArray();
+    return rows.reverse().map(r => ({ at: r.at, to: r.to_addr || '', subject: r.subject || '', kind: r.kind || '', status: r.status || '', err: r.err || '' }));
   }
 
-  function setJobState(key, at) {
-    stmtUpsertJobState.run(key, at);
+  async function setJobState(key, at) {
+    await col('job_state').updateOne({ job_key: key }, { $set: { job_key: key, ran_at: +at } }, { upsert: true, ...sOpt() });
   }
-  function pruneJobStateBefore(cutoffAt) {
-    return stmtPruneJobStateBefore.run(cutoffAt).changes;
+  async function pruneJobStateBefore(cutoffAt) {
+    return (await col('job_state').deleteMany({ ran_at: { $lt: cutoffAt } }, sOpt())).deletedCount;
   }
-  function replaceAllJobState(map) {
-    stmtClearJobState.run();
-    Object.entries(map || {}).forEach(([k, v]) => { if (v != null) stmtUpsertJobState.run(k, +v); });
+  async function replaceAllJobState(map) {
+    const opts = sOpt();
+    await col('job_state').deleteMany({}, opts);
+    const docs = Object.entries(map || {}).filter(([, v]) => v != null).map(([k, v]) => ({ job_key: k, ran_at: +v }));
+    if (docs.length) await col('job_state').insertMany(docs, opts);
   }
-  function loadJobState() {
+  async function loadJobState() {
     const out = {};
-    for (const r of stmtGetJobState.all()) out[r.job_key] = r.ran_at;
+    for (const r of await col('job_state').find({}, sOpt()).toArray()) out[r.job_key] = r.ran_at;
     return out;
   }
 
-  function addNotification(uid, n) {
-    stmtUpsertNote.run(
-      n.id, uid, n.at || Date.now(), n.kind || '', n.title || '', n.body || '',
-      n.read ? 1 : 0, n.ref || '', n.archived ? 1 : 0
+  async function addNotification(uid, n) {
+    const opts = sOpt();
+    await col('notifications').updateOne(
+      { uid, id: n.id },
+      { $set: { id: n.id, uid, at: n.at || Date.now(), kind: n.kind || '', title: n.title || '', body: n.body || '', read: !!n.read, ref: n.ref || '', archived: !!n.archived } },
+      { upsert: true, ...opts }
     );
-    stmtTrimUserNotes.run(uid, uid, 200);
+    const extra = await col('notifications').find({ uid }, { projection: { _id: 1 }, ...opts }).sort({ at: -1, id: -1 }).skip(200).toArray();
+    if (extra.length) await col('notifications').deleteMany({ _id: { $in: extra.map(x => x._id) } }, opts);
   }
-  function syncUserNotifications(uid, list) {
-    const run = db.transaction(() => {
-      stmtDeleteUserNotes.run(uid);
-      (list || []).slice(-200).forEach(n => {
-        if (!n || !n.id) return;
-        stmtUpsertNote.run(
-          n.id, uid, n.at || Date.now(), n.kind || '', n.title || '', n.body || '',
-          n.read ? 1 : 0, n.ref || '', n.archived ? 1 : 0
-        );
-      });
-    });
-    run();
+  async function syncUserNotifications(uid, list) {
+    const opts = sOpt();
+    await col('notifications').deleteMany({ uid }, opts);
+    const docs = (list || []).slice(-200).filter(n => n && n.id).map(n => ({
+      id: n.id, uid, at: n.at || Date.now(), kind: n.kind || '', title: n.title || '', body: n.body || '', read: !!n.read, ref: n.ref || '', archived: !!n.archived
+    }));
+    if (docs.length) await col('notifications').insertMany(docs, opts);
   }
-  function deleteUserNotifications(uid) {
-    stmtDeleteUserNotes.run(uid);
+  async function deleteUserNotifications(uid) {
+    await col('notifications').deleteMany({ uid }, sOpt());
   }
-  function replaceAllNotifications(map, validUserIds) {
-    stmtClearNotes.run();
-    Object.entries(map || {}).forEach(([uid, list]) => {
-      if (validUserIds && !validUserIds.has(uid)) return;
-      (list || []).forEach(n => {
-        if (!n || !n.id) return;
-        stmtUpsertNote.run(
-          n.id, uid, n.at || Date.now(), n.kind || '', n.title || '', n.body || '',
-          n.read ? 1 : 0, n.ref || '', n.archived ? 1 : 0
-        );
-      });
-      stmtTrimUserNotes.run(uid, uid, 200);
-    });
+  async function replaceAllNotifications(map, validUserIds) {
+    const opts = sOpt();
+    await col('notifications').deleteMany({}, opts);
+    const docs = [];
+    for (const [uid, list] of Object.entries(map || {})) {
+      if (validUserIds && !validUserIds.has(uid)) continue;
+      for (const n of (list || []).slice(-200)) {
+        if (n && n.id) docs.push({ id: n.id, uid, at: n.at || Date.now(), kind: n.kind || '', title: n.title || '', body: n.body || '', read: !!n.read, ref: n.ref || '', archived: !!n.archived });
+      }
+    }
+    if (docs.length) await col('notifications').insertMany(docs, opts);
   }
-  function loadNotifications() {
+  async function loadNotifications() {
     const out = {};
-    for (const r of stmtGetNotes.all()) {
-      const n = { id: r.id, at: r.at, kind: r.kind, title: r.title, body: r.body, read: !!r.read, ref: r.ref };
+    for (const r of await col('notifications').find({}, sOpt()).sort({ uid: 1, at: 1, id: 1 }).toArray()) {
+      const n = { id: r.id, at: r.at, kind: r.kind || '', title: r.title || '', body: r.body || '', read: !!r.read, ref: r.ref || '' };
       if (r.archived) n.archived = true;
       (out[r.uid] = out[r.uid] || []).push(n);
     }
     return out;
   }
 
-  function upsertAnnouncement(a) {
-    stmtUpsertAnnounce.run(
-      a.id, a.title, a.body, a.until || '', JSON.stringify(a.audience || {}), a.by || '', a.created || Date.now()
+  async function upsertAnnouncement(a) {
+    await col('announcements').updateOne(
+      { id: a.id },
+      { $set: { id: a.id, title: a.title, body: a.body, until: a.until || '', audience: a.audience || {}, by_uid: a.by || '', created: a.created || Date.now() } },
+      { upsert: true, ...sOpt() }
     );
   }
-  function deleteAnnouncement(id) {
-    stmtDeleteAnnounce.run(id);
+  async function deleteAnnouncement(id) {
+    await col('announcements').deleteOne({ id }, sOpt());
   }
-  function pruneAnnouncementsBefore(cutoffDate) {
-    return stmtPruneAnnounceBefore.run(cutoffDate).changes;
+  async function pruneAnnouncementsBefore(cutoffDate) {
+    return (await col('announcements').deleteMany({ until: { $ne: '', $lt: cutoffDate } }, sOpt())).deletedCount;
   }
-  function replaceAllAnnouncements(map) {
-    stmtClearAnnounce.run();
-    Object.values(map || {}).forEach(a => { if (a && a.id) upsertAnnouncement(a); });
+  async function replaceAllAnnouncements(map) {
+    const opts = sOpt();
+    await col('announcements').deleteMany({}, opts);
+    const docs = Object.values(map || {}).filter(a => a && a.id).map(a => ({
+      id: a.id, title: a.title, body: a.body, until: a.until || '', audience: a.audience || {}, by_uid: a.by || '', created: a.created || Date.now()
+    }));
+    if (docs.length) await col('announcements').insertMany(docs, opts);
   }
-  function loadAnnouncements() {
+  async function loadAnnouncements() {
     const out = {};
-    for (const r of stmtGetAnnounce.all()) {
-      out[r.id] = {
-        id: r.id, title: r.title, body: r.body, until: r.until,
-        audience: JSON.parse(r.audience_json || '{}'), by: r.by_uid, created: r.created
-      };
+    for (const r of await col('announcements').find({}, sOpt()).toArray()) {
+      out[r.id] = { id: r.id, title: r.title, body: r.body, until: r.until || '', audience: r.audience || {}, by: r.by_uid || '', created: r.created };
     }
     return out;
   }
 
-  function recordBackup(meta) {
-    stmtUpsertBackupMeta.run(
-      meta.filename,
-      meta.kind || 'nightly',
-      meta.createdAt || Date.now(),
-      +meta.sizeBytes || 0,
-      meta.encrypted ? 1 : 0,
-      JSON.stringify(meta.recordCounts || {}),
-      meta.note || ''
+  async function recordBackup(meta) {
+    await col('backup_metadata').updateOne(
+      { filename: meta.filename },
+      { $set: { filename: meta.filename, kind: meta.kind || 'nightly', created_at: meta.createdAt || Date.now(), size_bytes: +meta.sizeBytes || 0, encrypted: !!meta.encrypted, record_counts: meta.recordCounts || {}, note: meta.note || '' } },
+      { upsert: true, ...sOpt() }
     );
   }
-  function listBackups(limit = 30) {
-    return stmtGetBackupMeta.all(limit).map(r => ({
-      filename: r.filename,
-      kind: r.kind,
-      createdAt: r.created_at,
-      sizeBytes: r.size_bytes,
-      encrypted: !!r.encrypted,
-      recordCounts: JSON.parse(r.record_counts_json || '{}'),
-      note: r.note
+  async function listBackups(limit = 30) {
+    return (await col('backup_metadata').find({}, sOpt()).sort({ created_at: -1 }).limit(limit).toArray()).map(r => ({
+      filename: r.filename, kind: r.kind, createdAt: r.created_at, sizeBytes: r.size_bytes, encrypted: !!r.encrypted, recordCounts: r.record_counts || {}, note: r.note || ''
     }));
   }
-  function deleteBackupMeta(filename) {
-    stmtDeleteBackupMeta.run(filename);
+  async function deleteBackupMeta(filename) {
+    await col('backup_metadata').deleteOne({ filename }, sOpt());
   }
 
   return {

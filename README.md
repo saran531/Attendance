@@ -1,6 +1,6 @@
-# Faithandlife People
+# Twin Nova People
 
-A role-based attendance and HR platform. You host it once on a server. Employees, managers, HR and administrators sign in from any phone or computer, and the records are kept centrally on the server. The current tenant is **Twin Nova**.
+A role-based attendance and HR platform backed by **MongoDB Atlas** (official `mongodb` Node.js driver). You host it once on a server; employees, managers, HR and administrators share the same MongoDB database from any phone or computer.
 
 ## What it does
 
@@ -73,7 +73,7 @@ cp .env.example .env
 nano .env
 ```
 
-In `.env`, set `APP_URL` and the SMTP lines. Then edit `Caddyfile` and replace `attendance.yourcompany.com` with your domain.
+In `.env`, set `MONGODB_URI`, `MONGODB_DB_NAME`, `APP_URL`, `BACKUP_PASSPHRASE`, and the SMTP lines. Optionally set `SETUP_TOKEN` to gate first-time Administrator setup on public deployments. Then edit `Caddyfile` and replace `attendance.yourcompany.com` with your domain.
 
 ```bash
 sudo docker compose up -d --build
@@ -121,7 +121,9 @@ Add these to `.env`, then restart the app (`sudo docker compose restart attendan
 
 ## Good to know
 
-- **Storage.** Everything is kept in one file, `data/db.json`, which suits up to a few hundred staff. Clock-in photos are separate files in `data/photos/` and are deleted after the retention period.
+- **Database (MongoDB Atlas).** All business data (50 collections, indexes, transactions, sessions, audit logs, and backup metadata) is stored exclusively in MongoDB via `MONGODB_URI` and `MONGODB_DB_NAME` (default `twin_nova_people`). There is no SQLite, JSON, or in-memory fallback.
+- **Uploaded files.** Clock-in photos and leave/correction certificates are stored under `DATA_DIR` (`data/photos/` and `data/certs/`). On ephemeral hosting platforms, attach a persistent disk volume or configure off-server object storage backups.
+- **Backups.** Nightly encrypted `.mongo.enc` + `.json.enc` archives are written to `DATA_DIR/backups/` using `BACKUP_PASSPHRASE`. MongoDB Atlas Free tier does not provide automated backups; copy encrypted archives to off-site storage regularly and restore via `npm run restore:mongo -- <file.mongo.enc>`.
 - **Location is not proof.** The location check uses the position the phone reports, so treat it as a strong hint. A shared office tablet with Quick clock-in, or the photo check, is harder to fake.
 - **Sign-in protection.** Accounts lock for 5 minutes after 5 wrong passwords. Inactive accounts are signed out immediately.
 - **Reports** cover the last 13 months. Older data stays on the server and in backups.
@@ -156,9 +158,11 @@ Signed-in employees see Home, Time clock, My attendance, My leave, My shifts (wh
 The page is served with a strict CSP (`script-src 'self'`). There is no inline `<script>` and no `onclick=""` attribute; all handlers are attached from the JS modules. Images/fonts are local or `data:` URLs.
 
 ### Running and testing
-- `npm start` — serves the app on `http://localhost:3000` (open `http://localhost:3000`; first visit runs first-run setup).
-- `npm test` — unit tests for business rules, API and SSO (222 checks).
-- `npm run test:ops` — payroll periods, onboarding, approvals, departments and shift tests (38 checks).
-- `npm run demo:seed` — opt-in demo workspace and demo logins; writes a pre-seed backup and never touches the live administrator. See [Demo credentials](docs/DEMO-CREDENTIALS.md).
-- `npm run test:browser` — end-to-end browser test with Playwright (sign in, clock in/out, corrections, leave over balance refused, password change, data isolation, phone-width screenshot).
+- `npm start` — serves the app on `http://localhost:3000` (requires `MONGODB_URI`; first visit on an empty database opens first-run Administrator setup).
+- `npm test` — unit tests for business rules, API and SSO against an isolated `MongoMemoryReplSet`.
+- `npm run test:db` — MongoDB connection, 50 collections, indexes, ACID transactions, concurrent setup, restart persistence, and backup/restore tests.
+- `npm run test:ops` — payroll periods, onboarding, approvals, departments and shift tests.
+- `npm run restore:mongo -- <backup.mongo.enc>` — validates and restores a MongoDB backup archive.
+- `npm run demo:seed` — opt-in demo workspace loader (never run on production client data).
+- `npm run test:browser` — end-to-end browser test with Playwright against an isolated `MongoMemoryReplSet`.
 

@@ -1,312 +1,271 @@
 'use strict';
+/* MongoDB repository for app_settings and organisation collections. */
+const SKIP_SCALAR_KEYS = new Set([
+  'companies', 'branches', 'locs', 'depts', 'deptInfo', 'shifts',
+  'leaveTypes', 'offices', 'policies', 'blackouts', 'webhooks',
+  'payConnectors', 'onboardingTemplates'
+]);
 
-const SCALAR_KEYS = [
-  'org', 'logo', 'tz', 'start', 'grace', 'hours', 'defBreak', 'workdays',
-  'alertRate', 'lateLimit', 'idle', 'otMin', 'otApproval', 'otRate', 'offDayRate',
-  'toil', 'toilExpiry', 'multiPunch', 'halfDayHours', 'minHours', 'lateMarks',
-  'corrLimit', 'reqCountsPresent', 'geo', 'selfie', 'photoDays',
-  'ipAllow', 'ipMode', 'kioskRestrict', 'deviceMode',
-  'leaveL2Days', 'escalateHours', 'maxSession', 'mgrSignoff', 'appUrl',
-  'levels', 'rejectReason', 'minBreak', 'maxBreak', 'toilApproval',
-  'twoFactor', 'pwMin', 'pwComplex', 'lockMinutes', 'lockAfter',
-  'retention', 'smtp', 'sso', 'mail'
-];
+module.exports = function createSettingsRepo(conn) {
+  const sOpt = () => { const s = conn.getActiveSession(); return s ? { session: s } : {}; };
+  const col = name => conn.collection(name);
 
-module.exports = function createSettingsRepo(db) {
-  const stmtGetAllApp = db.prepare('SELECT key, value FROM app_settings');
-  const stmtHasInit = db.prepare("SELECT 1 FROM app_settings WHERE key = 'initialized' LIMIT 1");
-  const stmtUpsertApp = db.prepare(
-    'INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
-  );
-
-  const stmtClearCompanies = db.prepare('DELETE FROM companies');
-  const stmtInsertCompany = db.prepare('INSERT INTO companies (id, name, sort_order) VALUES (?, ?, ?)');
-  const stmtGetCompanies = db.prepare('SELECT id, name FROM companies ORDER BY sort_order, id');
-
-  const stmtClearBranches = db.prepare('DELETE FROM branches');
-  const stmtInsertBranch = db.prepare('INSERT INTO branches (id, name, company_id, sort_order) VALUES (?, ?, ?, ?)');
-  const stmtGetBranches = db.prepare('SELECT id, name, company_id FROM branches ORDER BY sort_order, id');
-
-  const stmtClearLocations = db.prepare('DELETE FROM locations');
-  const stmtInsertLocation = db.prepare(
-    'INSERT INTO locations (name, start_time, grace, tz, company_id, branch_id) VALUES (?, ?, ?, ?, ?, ?)'
-  );
-  const stmtGetLocations = db.prepare('SELECT name, start_time, grace, tz, company_id, branch_id FROM locations ORDER BY name');
-
-  const stmtClearDepts = db.prepare('DELETE FROM departments');
-  const stmtInsertDept = db.prepare(
-    'INSERT INTO departments (name, head_uid, parent_name, sort_order) VALUES (?, ?, ?, ?)'
-  );
-  const stmtGetDepts = db.prepare('SELECT name, head_uid, parent_name FROM departments ORDER BY sort_order, name');
-
-  const stmtClearShifts = db.prepare('DELETE FROM shifts');
-  const stmtInsertShift = db.prepare(
-    'INSERT INTO shifts (id, name, start_time, end_time, grace, hours, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  );
-  const stmtGetShifts = db.prepare('SELECT id, name, start_time, end_time, grace, hours FROM shifts ORDER BY sort_order, id');
-
-  const stmtClearLeaveTypes = db.prepare('DELETE FROM leave_types');
-  const stmtInsertLeaveType = db.prepare(
-    'INSERT INTO leave_types (name, days, carry, accrue, paid, toil, notice, max_run, cert_days, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  );
-  const stmtGetLeaveTypes = db.prepare(
-    'SELECT name, days, carry, accrue, paid, toil, notice, max_run, cert_days FROM leave_types ORDER BY sort_order, id'
-  );
-
-  const stmtClearOffices = db.prepare('DELETE FROM offices');
-  const stmtInsertOffice = db.prepare(
-    'INSERT INTO offices (id, name, lat, lng, radius, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
-  );
-  const stmtGetOffices = db.prepare('SELECT id, name, lat, lng, radius FROM offices ORDER BY sort_order, id');
-
-  const stmtClearPolicies = db.prepare('DELETE FROM policies');
-  const stmtInsertPolicy = db.prepare(
-    'INSERT INTO policies (id, name, match_json, set_json, sort_order) VALUES (?, ?, ?, ?, ?)'
-  );
-  const stmtGetPolicies = db.prepare('SELECT id, name, match_json, set_json FROM policies ORDER BY sort_order, id');
-
-  const stmtClearBlackouts = db.prepare('DELETE FROM blackouts');
-  const stmtInsertBlackout = db.prepare(
-    'INSERT INTO blackouts (date_from, date_to, reason, types_json, sort_order) VALUES (?, ?, ?, ?, ?)'
-  );
-  const stmtGetBlackouts = db.prepare('SELECT date_from, date_to, reason, types_json FROM blackouts ORDER BY sort_order, id');
-
-  const stmtClearWebhooks = db.prepare('DELETE FROM webhooks');
-  const stmtInsertWebhook = db.prepare(
-    'INSERT INTO webhooks (id, url, secret, events_json, active, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
-  );
-  const stmtGetWebhooks = db.prepare('SELECT id, url, secret, events_json, active FROM webhooks ORDER BY sort_order, id');
-
-  const stmtClearPayConnectors = db.prepare('DELETE FROM pay_connectors');
-  const stmtInsertPayConnector = db.prepare(
-    'INSERT INTO pay_connectors (id, name, url, secret, active, note, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  );
-  const stmtGetPayConnectors = db.prepare(
-    'SELECT id, name, url, secret, active, note FROM pay_connectors ORDER BY sort_order, id'
-  );
-
-  const stmtClearOnboardTpls = db.prepare('DELETE FROM onboarding_templates');
-  const stmtInsertOnboardTpl = db.prepare(
-    'INSERT INTO onboarding_templates (id, name, tasks_json, sort_order) VALUES (?, ?, ?, ?)'
-  );
-  const stmtGetOnboardTpls = db.prepare('SELECT id, name, tasks_json FROM onboarding_templates ORDER BY sort_order, id');
-
-  const stmtGetRoles = db.prepare('SELECT id, name, base, scope, perms_json FROM roles');
-  const stmtUpsertRole = db.prepare(
-    'INSERT INTO roles (id, name, base, scope, perms_json) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, base = excluded.base, scope = excluded.scope, perms_json = excluded.perms_json'
-  );
-  const stmtDeleteRole = db.prepare('DELETE FROM roles WHERE id = ?');
-  const stmtClearRoles = db.prepare('DELETE FROM roles');
-
-  const stmtGetHolidays = db.prepare('SELECT id, date, name, region, type FROM holidays');
-  const stmtUpsertHoliday = db.prepare(
-    'INSERT INTO holidays (id, date, name, region, type) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET date = excluded.date, name = excluded.name, region = excluded.region, type = excluded.type'
-  );
-  const stmtDeleteHoliday = db.prepare('DELETE FROM holidays WHERE id = ?');
-  const stmtClearHolidays = db.prepare('DELETE FROM holidays');
-
-  function isInitialized() {
-    return !!stmtHasInit.get();
+  async function isInitialized() {
+    const doc = await col('app_settings').findOne({ key: 'initialized' }, sOpt());
+    return !!(doc && doc.value === true);
   }
 
-  function saveScalarSettings(settings, version = 4) {
+  async function markSystemInitialized(meta = {}) {
+    // Durable unique marker preventing concurrent or repeated first-admin setup across instances.
+    await col('app_settings').insertOne({
+      key: 'system_initialized',
+      value: { initializedAt: Date.now(), ...meta },
+      updated_at: Date.now()
+    }, sOpt());
+  }
+
+  async function isSystemInitialized() {
+    const doc = await col('app_settings').findOne({ key: 'system_initialized' }, sOpt());
+    return !!doc;
+  }
+
+  async function saveScalarSettings(settings, schemaV = 4) {
     const now = Date.now();
-    stmtUpsertApp.run('initialized', '1', now);
-    stmtUpsertApp.run('schema_v', JSON.stringify(version), now);
-    for (const k of SCALAR_KEYS) {
-      if (k in settings) {
-        stmtUpsertApp.run(k, JSON.stringify(settings[k]), now);
-      }
+    const ops = [
+      { updateOne: { filter: { key: 'initialized' }, update: { $set: { value: true, updated_at: now } }, upsert: true } },
+      { updateOne: { filter: { key: 'schema_v' }, update: { $set: { value: schemaV, updated_at: now } }, upsert: true } }
+    ];
+    for (const [k, v] of Object.entries(settings || {})) {
+      if (SKIP_SCALAR_KEYS.has(k) || k === 'initialized' || k === 'schema_v' || k === 'system_initialized') continue;
+      if (v === undefined) continue;
+      ops.push({ updateOne: { filter: { key: k }, update: { $set: { value: v, updated_at: now } }, upsert: true } });
     }
+    if (ops.length) await col('app_settings').bulkWrite(ops, { ordered: false, ...sOpt() });
   }
 
-  function saveCompanies(list) {
-    stmtClearCompanies.run();
-    (list || []).forEach((c, i) => stmtInsertCompany.run(c.id, c.name || '', i));
+  async function replaceList(name, docs) {
+    const c = col(name);
+    await c.deleteMany({}, sOpt());
+    if (docs.length) await c.insertMany(docs, sOpt());
   }
 
-  function saveBranches(list) {
-    stmtClearBranches.run();
-    (list || []).forEach((b, i) => stmtInsertBranch.run(b.id, b.name || '', b.company || '', i));
+  async function saveCompanies(list) {
+    const docs = (list || []).filter(Boolean).map((x, i) => ({ id: x.id, name: x.name, sort_order: i }));
+    await replaceList('companies', docs);
   }
 
-  function saveLocations(locs) {
-    stmtClearLocations.run();
-    Object.entries(locs || {}).forEach(([name, l]) => {
-      stmtInsertLocation.run(name, l.start || '', l.grace == null ? null : +l.grace, l.tz || 'UTC', l.company || '', l.branch || '');
-    });
+  async function saveBranches(list) {
+    const docs = (list || []).filter(Boolean).map((x, i) => ({ id: x.id, name: x.name, company_id: x.company || '', sort_order: i }));
+    await replaceList('branches', docs);
   }
 
-  function saveDepartments(depts, deptInfo) {
-    stmtClearDepts.run();
+  async function saveLocations(locs) {
+    const docs = Object.entries(locs || {}).filter(([, l]) => l).map(([name, l]) => ({
+      name,
+      start_time: l.start || '',
+      grace: l.grace === undefined || l.grace === null || l.grace === '' ? null : +l.grace,
+      tz: l.tz || 'UTC',
+      company_id: l.company || '',
+      branch_id: l.branch || ''
+    }));
+    await replaceList('locations', docs);
+  }
+
+  async function saveDepartments(depts, deptInfo = {}) {
     const info = deptInfo || {};
-    const seen = new Set();
-    (depts || []).forEach((name, i) => {
-      if (!name || seen.has(name)) return;
-      seen.add(name);
-      const d = info[name] || {};
-      stmtInsertDept.run(name, d.head || '', d.parent || '', i);
-    });
+    const docs = (depts || []).filter(Boolean).map((name, i) => ({
+      name,
+      head_uid: (info[name] && info[name].head) || '',
+      parent_name: (info[name] && info[name].parent) || '',
+      sort_order: i
+    }));
+    await replaceList('departments', docs);
   }
 
-  function saveShifts(list) {
-    stmtClearShifts.run();
-    (list || []).forEach((s, i) => {
-      stmtInsertShift.run(s.id, s.name || '', s.start || '', s.end || '', +s.grace || 0, +s.hours || 8, i);
-    });
+  async function saveShifts(list) {
+    const docs = (list || []).filter(Boolean).map((s, i) => ({
+      id: s.id, name: s.name, start_time: s.start, end_time: s.end,
+      grace: +s.grace || 0, hours: +s.hours || 8, sort_order: i
+    }));
+    await replaceList('shifts', docs);
   }
 
-  function saveLeaveTypes(list) {
-    stmtClearLeaveTypes.run();
-    (list || []).forEach((t, i) => {
-      stmtInsertLeaveType.run(
-        t.name,
-        t.days === '' || t.days == null ? null : +t.days,
-        +t.carry || 0,
-        t.accrue ? 1 : 0,
-        t.paid === false ? 0 : 1,
-        t.toil ? 1 : 0,
-        +t.notice || 0,
-        +t.maxRun || 0,
-        +t.certDays || 0,
-        i
-      );
-    });
+  async function saveLeaveTypes(list) {
+    const docs = (list || []).filter(Boolean).map((t, i) => ({
+      name: t.name,
+      nameLower: String(t.name || '').trim().toLowerCase(),
+      days: t.days === undefined || t.days === null || t.days === '' ? null : +t.days,
+      carry: +t.carry || 0,
+      accrue: !!t.accrue,
+      paid: t.paid !== false,
+      toil: !!t.toil,
+      notice: +t.notice || 0,
+      max_run: +t.maxRun || 0,
+      cert_days: +t.certDays || 0,
+      sort_order: i
+    }));
+    await replaceList('leave_types', docs);
   }
 
-  function saveOffices(list) {
-    stmtClearOffices.run();
-    (list || []).forEach((o, i) => {
-      stmtInsertOffice.run(o.id, o.name || '', +o.lat, +o.lng, +o.radius || 200, i);
-    });
+  async function saveOffices(list) {
+    const docs = (list || []).filter(Boolean).map((o, i) => ({
+      id: o.id, name: o.name, lat: +o.lat, lng: +o.lng, radius: +o.radius || 200, sort_order: i
+    }));
+    await replaceList('offices', docs);
   }
 
-  function savePolicies(list) {
-    stmtClearPolicies.run();
-    (list || []).forEach((p, i) => {
-      stmtInsertPolicy.run(p.id, p.name || '', JSON.stringify(p.match || {}), JSON.stringify(p.set || {}), i);
-    });
+  async function savePolicies(list) {
+    const docs = (list || []).filter(Boolean).map((p, i) => ({
+      id: p.id, name: p.name, match: p.match || {}, set: p.set || {}, sort_order: i
+    }));
+    await replaceList('policies', docs);
   }
 
-  function saveBlackouts(list) {
-    stmtClearBlackouts.run();
-    (list || []).forEach((b, i) => {
-      stmtInsertBlackout.run(b.from, b.to, b.reason || '', JSON.stringify(b.types || []), i);
-    });
+  async function saveBlackouts(list) {
+    const docs = (list || []).filter(Boolean).map((b, i) => ({
+      date_from: b.from, date_to: b.to, reason: b.reason || '', types: Array.isArray(b.types) ? b.types : [], sort_order: i
+    }));
+    await replaceList('blackouts', docs);
   }
 
-  function saveWebhooks(list) {
-    stmtClearWebhooks.run();
-    (list || []).forEach((h, i) => {
-      stmtInsertWebhook.run(h.id, h.url || '', h.secret || '', JSON.stringify(h.events || []), h.active === false ? 0 : 1, i);
-    });
+  async function saveWebhooks(list) {
+    const docs = (list || []).filter(Boolean).map((h, i) => ({
+      id: h.id, url: h.url, secret: h.secret || '', events: Array.isArray(h.events) ? h.events : [], active: h.active !== false, sort_order: i
+    }));
+    await replaceList('webhooks', docs);
   }
 
-  function savePayConnectors(list) {
-    stmtClearPayConnectors.run();
-    (list || []).forEach((c, i) => {
-      stmtInsertPayConnector.run(c.id, c.name || '', c.url || '', c.secret || '', c.active === false ? 0 : 1, c.note || '', i);
-    });
+  async function savePayConnectors(list) {
+    const docs = (list || []).filter(Boolean).map((p, i) => ({
+      id: p.id, name: p.name, url: p.url, secret: p.secret || '', active: p.active !== false, note: p.note || '', sort_order: i
+    }));
+    await replaceList('pay_connectors', docs);
   }
 
-  function saveOnboardingTemplates(list) {
-    stmtClearOnboardTpls.run();
-    (list || []).forEach((t, i) => {
-      stmtInsertOnboardTpl.run(t.id, t.name || '', JSON.stringify(t.tasks || []), i);
-    });
+  async function saveOnboardingTemplates(list) {
+    const docs = (list || []).filter(Boolean).map((t, i) => ({
+      id: t.id, name: t.name, tasks: Array.isArray(t.tasks) ? t.tasks : [], sort_order: i
+    }));
+    await replaceList('onboarding_templates', docs);
   }
 
-  function saveAllSettings(settings, version = 4) {
-    const run = db.transaction(() => {
-      saveScalarSettings(settings, version);
-      saveCompanies(settings.companies);
-      saveBranches(settings.branches);
-      saveLocations(settings.locs);
-      saveDepartments(settings.depts, settings.deptInfo);
-      saveShifts(settings.shifts);
-      saveLeaveTypes(settings.leaveTypes);
-      saveOffices(settings.offices);
-      savePolicies(settings.policies);
-      saveBlackouts(settings.blackouts);
-      saveWebhooks(settings.webhooks);
-      savePayConnectors(settings.payConnectors);
-      saveOnboardingTemplates(settings.onboardingTemplates);
-    });
-    run();
+  async function saveAllSettings(settings, schemaV = 4) {
+    const s = settings || {};
+    await saveScalarSettings(s, schemaV);
+    await saveCompanies(s.companies);
+    await saveBranches(s.branches);
+    await saveLocations(s.locs);
+    await saveDepartments(s.depts, s.deptInfo);
+    await saveShifts(s.shifts);
+    await saveLeaveTypes(s.leaveTypes);
+    await saveOffices(s.offices);
+    await savePolicies(s.policies);
+    await saveBlackouts(s.blackouts);
+    await saveWebhooks(s.webhooks);
+    await savePayConnectors(s.payConnectors);
+    await saveOnboardingTemplates(s.onboardingTemplates);
   }
 
-  function loadSettings() {
+  async function loadSettings() {
+    const opts = sOpt();
+    const [
+      appRows, companies, branches, locations, depts, shifts,
+      leaveTypes, offices, policies, blackouts, webhooks, payConnectors, onboardTpls
+    ] = await Promise.all([
+      col('app_settings').find({}, opts).toArray(),
+      col('companies').find({}, opts).sort({ sort_order: 1 }).toArray(),
+      col('branches').find({}, opts).sort({ sort_order: 1 }).toArray(),
+      col('locations').find({}, opts).toArray(),
+      col('departments').find({}, opts).sort({ sort_order: 1 }).toArray(),
+      col('shifts').find({}, opts).sort({ sort_order: 1 }).toArray(),
+      col('leave_types').find({}, opts).sort({ sort_order: 1 }).toArray(),
+      col('offices').find({}, opts).sort({ sort_order: 1 }).toArray(),
+      col('policies').find({}, opts).sort({ sort_order: 1 }).toArray(),
+      col('blackouts').find({}, opts).sort({ sort_order: 1 }).toArray(),
+      col('webhooks').find({}, opts).sort({ sort_order: 1 }).toArray(),
+      col('pay_connectors').find({}, opts).sort({ sort_order: 1 }).toArray(),
+      col('onboarding_templates').find({}, opts).sort({ sort_order: 1 }).toArray()
+    ]);
+
     const settings = {};
     let v = 4;
-    for (const row of stmtGetAllApp.all()) {
-      if (row.key === 'initialized') continue;
-      if (row.key === 'schema_v') {
-        try { v = JSON.parse(row.value); } catch (e) { }
-        continue;
-      }
-      try { settings[row.key] = JSON.parse(row.value); } catch (e) { }
+    for (const row of appRows) {
+      if (row.key === 'initialized' || row.key === 'system_initialized') continue;
+      if (row.key === 'schema_v') { v = +row.value || 4; continue; }
+      settings[row.key] = row.value;
     }
-    settings.companies = stmtGetCompanies.all().map(r => ({ id: r.id, name: r.name }));
-    settings.branches = stmtGetBranches.all().map(r => ({ id: r.id, name: r.name, company: r.company_id }));
+    settings.companies = companies.map(r => ({ id: r.id, name: r.name }));
+    settings.branches = branches.map(r => ({ id: r.id, name: r.name, company: r.company_id || '' }));
     settings.locs = {};
-    for (const r of stmtGetLocations.all()) {
-      settings.locs[r.name] = { start: r.start_time, grace: r.grace, tz: r.tz, company: r.company_id, branch: r.branch_id };
+    for (const r of locations) {
+      settings.locs[r.name] = { start: r.start_time || '', grace: r.grace ?? null, tz: r.tz, company: r.company_id || '', branch: r.branch_id || '' };
     }
-    const deptRows = stmtGetDepts.all();
-    settings.depts = deptRows.map(r => r.name);
+    settings.depts = depts.map(r => r.name);
     settings.deptInfo = {};
-    for (const r of deptRows) {
-      if (r.head_uid || r.parent_name) settings.deptInfo[r.name] = { head: r.head_uid, parent: r.parent_name };
+    for (const r of depts) {
+      if (r.head_uid || r.parent_name) settings.deptInfo[r.name] = { head: r.head_uid || '', parent: r.parent_name || '' };
     }
-    settings.shifts = stmtGetShifts.all().map(r => ({ id: r.id, name: r.name, start: r.start_time, end: r.end_time, grace: r.grace, hours: r.hours }));
-    settings.leaveTypes = stmtGetLeaveTypes.all().map(r => {
-      const o = { name: r.name, days: r.days, carry: r.carry, accrue: !!r.accrue, paid: !!r.paid };
+    settings.shifts = shifts.map(r => ({ id: r.id, name: r.name, start: r.start_time, end: r.end_time, grace: +r.grace || 0, hours: +r.hours || 8 }));
+    settings.leaveTypes = leaveTypes.map(r => {
+      const o = { name: r.name, days: r.days ?? null, carry: +r.carry || 0, accrue: !!r.accrue, paid: r.paid !== false };
       if (r.toil) o.toil = true;
       if (r.notice) o.notice = r.notice;
       if (r.max_run) o.maxRun = r.max_run;
       if (r.cert_days) o.certDays = r.cert_days;
       return o;
     });
-    settings.offices = stmtGetOffices.all().map(r => ({ id: r.id, name: r.name, lat: r.lat, lng: r.lng, radius: r.radius }));
-    settings.policies = stmtGetPolicies.all().map(r => ({ id: r.id, name: r.name, match: JSON.parse(r.match_json), set: JSON.parse(r.set_json) }));
-    settings.blackouts = stmtGetBlackouts.all().map(r => ({ from: r.date_from, to: r.date_to, reason: r.reason, types: JSON.parse(r.types_json) }));
-    settings.webhooks = stmtGetWebhooks.all().map(r => ({ id: r.id, url: r.url, secret: r.secret, events: JSON.parse(r.events_json), active: !!r.active }));
-    settings.payConnectors = stmtGetPayConnectors.all().map(r => ({ id: r.id, name: r.name, url: r.url, secret: r.secret, active: !!r.active, note: r.note }));
-    settings.onboardingTemplates = stmtGetOnboardTpls.all().map(r => ({ id: r.id, name: r.name, tasks: JSON.parse(r.tasks_json) }));
+    settings.offices = offices.map(r => ({ id: r.id, name: r.name, lat: r.lat, lng: r.lng, radius: r.radius }));
+    settings.policies = policies.map(r => ({ id: r.id, name: r.name, match: r.match || {}, set: r.set || {} }));
+    settings.blackouts = blackouts.map(r => ({ from: r.date_from, to: r.date_to, reason: r.reason || '', types: r.types || [] }));
+    settings.webhooks = webhooks.map(r => ({ id: r.id, url: r.url, secret: r.secret || '', events: r.events || [], active: r.active !== false }));
+    settings.payConnectors = payConnectors.map(r => ({ id: r.id, name: r.name, url: r.url, secret: r.secret || '', active: r.active !== false, note: r.note || '' }));
+    settings.onboardingTemplates = onboardTpls.map(r => ({ id: r.id, name: r.name, tasks: r.tasks || [] }));
     return { v, settings };
   }
 
-  function upsertRole(r) {
-    stmtUpsertRole.run(r.id, r.name, r.base, r.scope, JSON.stringify(r.perms || []));
+  async function upsertRole(r) {
+    await col('roles').updateOne(
+      { id: r.id },
+      { $set: { id: r.id, name: r.name, nameLower: String(r.name || '').trim().toLowerCase(), base: r.base, scope: r.scope, perms: r.perms || [] } },
+      { upsert: true, ...sOpt() }
+    );
   }
-  function deleteRole(id) {
-    stmtDeleteRole.run(id);
+  async function deleteRole(id) {
+    await col('roles').deleteOne({ id }, sOpt());
   }
-  function replaceAllRoles(rolesMap) {
-    stmtClearRoles.run();
-    Object.values(rolesMap || {}).forEach(upsertRole);
+  async function replaceAllRoles(rolesMap) {
+    const docs = Object.values(rolesMap || {}).filter(Boolean).map(r => ({
+      id: r.id, name: r.name, nameLower: String(r.name || '').trim().toLowerCase(), base: r.base, scope: r.scope, perms: r.perms || []
+    }));
+    await replaceList('roles', docs);
   }
-  function loadRoles() {
+  async function loadRoles() {
     const out = {};
-    for (const r of stmtGetRoles.all()) {
-      out[r.id] = { id: r.id, name: r.name, base: r.base, scope: r.scope, perms: JSON.parse(r.perms_json) };
+    for (const r of await col('roles').find({}, sOpt()).toArray()) {
+      out[r.id] = { id: r.id, name: r.name, base: r.base, scope: r.scope, perms: r.perms || [] };
     }
     return out;
   }
 
-  function upsertHoliday(h) {
-    stmtUpsertHoliday.run(h.id, h.date, h.name, h.region, h.type || 'Company');
+  async function upsertHoliday(h) {
+    await col('holidays').updateOne(
+      { id: h.id },
+      { $set: { id: h.id, date: h.date, name: h.name, region: h.region, type: h.type || 'Company' } },
+      { upsert: true, ...sOpt() }
+    );
   }
-  function deleteHoliday(id) {
-    stmtDeleteHoliday.run(id);
+  async function deleteHoliday(id) {
+    await col('holidays').deleteOne({ id }, sOpt());
   }
-  function replaceAllHolidays(holMap) {
-    stmtClearHolidays.run();
-    Object.values(holMap || {}).forEach(upsertHoliday);
+  async function replaceAllHolidays(holMap) {
+    const docs = Object.values(holMap || {}).filter(Boolean).map(h => ({
+      id: h.id, date: h.date, name: h.name, region: h.region, type: h.type || 'Company'
+    }));
+    await replaceList('holidays', docs);
   }
-  function loadHolidays() {
+  async function loadHolidays() {
     const out = {};
-    for (const h of stmtGetHolidays.all()) {
+    for (const h of await col('holidays').find({}, sOpt()).toArray()) {
       out[h.id] = { id: h.id, date: h.date, name: h.name, region: h.region, type: h.type };
     }
     return out;
@@ -314,6 +273,8 @@ module.exports = function createSettingsRepo(db) {
 
   return {
     isInitialized,
+    isSystemInitialized,
+    markSystemInitialized,
     saveScalarSettings,
     saveCompanies,
     saveBranches,

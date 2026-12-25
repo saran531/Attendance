@@ -368,7 +368,7 @@ function openAdd() {
         <div><label for="apEmpId" id="apIdLabel">Employee ID</label><div style="display:flex;gap:6px"><input id="apEmpId" name="empId" value="" style="flex:1;min-width:0"><button type="button" class="sec sm" id="apAutoId" title="Auto-generate unique ID">Auto</button></div></div>
         ${Kit.select('region', 'Location', Kit.locs(), Kit.locs()[0])}
         ${Kit.input('joinDate', 'Joining date', Kit.today(), 'type="date"')}
-        ${Kit.input('password', 'Temporary password (optional)', '', 'type="text" autocomplete="off" placeholder="Leave empty to email an invitation"')}
+        ${Kit.input('password', 'Temporary password (optional)', '', 'type="password" autocomplete="new-password" placeholder="Leave empty to email an invitation"')}
       </div>
     </div>
     <div id="apRoleBody"></div>

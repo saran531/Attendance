@@ -8,7 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const Database = require('better-sqlite3');
+const { MongoClient } = require('mongodb');
+const { startTestMongo } = require('./mongo-helper');
 const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
@@ -80,16 +81,16 @@ function durToSec(s) {
   return m ? (+m[1] * 3600 + +m[2] * 60 + +m[3]) : -1;
 }
 
-async function startServer(port, dataDir, dbPath) {
+async function startServer(port, dataDir, mongoEnv) {
   const base = `http://127.0.0.1:${port}/`;
   const srv = spawn('node', ['server.js'], {
     cwd: ROOT,
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DB_PATH: dbPath, SMTP_HOST: '', BACKUP_PASSPHRASE: 'liveclock-test-passphrase-32chars!' },
+    env: { ...process.env, ...mongoEnv, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, SMTP_HOST: '', BACKUP_PASSPHRASE: 'liveclock-test-passphrase-32chars!' },
     stdio: 'ignore'
   });
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 80; i++) {
     try { if ((await fetch(base + 'healthz')).ok) return { srv, base }; } catch (_) {}
-    await sleep(100);
+    await sleep(150);
   }
   try { srv.kill(); } catch (_) {}
   throw new Error('Server failed to start');
@@ -116,11 +117,11 @@ async function uiLogin(page, base, username, password) {
 }
 
 (async () => {
+  const mongo = await startTestMongo('twin_nova_lc_e2e');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'att-lc-e2e-'));
   const dataDir = path.join(tmp, 'data');
-  const dbPath = path.join(tmp, 'db', 'attendance.db');
   const port = 3975;
-  let srvObj = await startServer(port, dataDir, dbPath);
+  let srvObj = await startServer(port, dataDir, mongo.env);
   let browser = await launchBrowser();
   const jsErrors = [];
 
@@ -256,18 +257,18 @@ async function uiLogin(page, base, username, password) {
     console.log('\n=== 3. Refresh, Second Browser & Server Restart Accuracy ===');
     // Backdate arun's attendance record by 1h30m in isolated temp SQLite to test realistic multi-hour accuracy
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-    const dbW = new Database(dbPath);
-    const origRow = dbW.prepare('SELECT in_ms FROM attendance_days WHERE uid=? AND date=?').get(arunId, today);
-    const fakeIn = Date.now() - 90 * 60000; // 1h 30m ago
-    dbW.prepare('UPDATE attendance_days SET in_ms=? WHERE uid=? AND date=?').run(fakeIn, arunId, today);
-    // Keep break duration to 10m (closed)
-    dbW.prepare('DELETE FROM attendance_breaks WHERE uid=? AND date=?').run(arunId, today);
-    dbW.prepare('INSERT INTO attendance_breaks (uid, date, start_ms, end_ms, sort_order) VALUES (?, ?, ?, ?, 0)').run(arunId, today, fakeIn + 30 * 60000, fakeIn + 40 * 60000);
-    dbW.close();
+    const mc = new MongoClient(mongo.uri); await mc.connect();
+    const mdb = mc.db(mongo.dbName);
+    const origRow = await mdb.collection('attendance_days').findOne({ uid: arunId, date: today });
+    const fakeIn = Date.now() - 90 * 60000;
+    await mdb.collection('attendance_days').updateOne({ uid: arunId, date: today }, { $set: { in_ms: fakeIn } });
+    await mdb.collection('attendance_breaks').deleteMany({ uid: arunId, date: today });
+    await mdb.collection('attendance_breaks').insertOne({ uid: arunId, date: today, start_ms: fakeIn + 30 * 60000, end_ms: fakeIn + 40 * 60000, sort_order: 0 });
+    await mc.close();
 
-    // Restart server completely so it reloads from SQLite
+    // Restart server completely so it reloads from MongoDB
     await stopProc(srvObj.srv);
-    srvObj = await startServer(port, dataDir, dbPath);
+    srvObj = await startServer(port, dataDir, mongo.env);
 
     // Refresh browser -> should display ~01:20:00 (90m elapsed - 10m break)
     await p.reload({ waitUntil: 'domcontentloaded' });
@@ -334,6 +335,8 @@ async function uiLogin(page, base, username, password) {
   } finally {
     await browser.close();
     await stopProc(srvObj.srv);
+    await mongo.stop();
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
   }
 
   console.log(`\nLive Clock E2E: ${pass} passed, ${fail} failed. Shots in ${SHOT_DIR}`);

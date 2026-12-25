@@ -9,7 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const Database = require('better-sqlite3');
+const { MongoClient } = require('mongodb');
+const { startTestMongo } = require('./mongo-helper');
 const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
@@ -90,15 +91,16 @@ async function uiSignIn(page, base, username, password) {
 }
 
 (async () => {
+  const mongo = await startTestMongo('twin_nova_full_persist_e2e');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'att-full-persist-'));
   const port = 3993;
   const base = 'http://127.0.0.1:' + port + '/';
-  const dbPath = path.join(tmp, 'db', 'attendance.db');
   const dataDir = path.join(tmp, 'data');
   const env = {
     ...process.env,
+    ...mongo.env,
     PORT: String(port), HOST: '127.0.0.1',
-    DATA_DIR: dataDir, DB_PATH: dbPath,
+    DATA_DIR: dataDir,
     BACKUP_PASSPHRASE: 'Full-Persist-Test-Passphrase-2026!',
     WEBHOOK_ALLOW_PRIVATE: '1', OIDC_ALLOW_HTTP: '1'
   };
@@ -247,24 +249,22 @@ async function uiSignIn(page, base, username, password) {
     const maintRes = await adm.act('runMaintenance', {});
     eq(maintRes.status, 200, 'Admin runMaintenance writes encrypted backup cleanly');
 
-    console.log('\n3. Direct SQLite Check, Server Restart & Post-Restart Reload Verification');
-    let db = new Database(dbPath, { readonly: true });
-    const fkErrs = db.pragma('foreign_key_check');
-    eq(fkErrs.length, 0, 'SQLite PRAGMA foreign_key_check returns 0 violations');
-    eq(db.pragma('integrity_check', { simple: true }), 'ok', 'SQLite PRAGMA integrity_check === ok');
-    ok(db.prepare('SELECT name FROM companies WHERE id = ?').get(compId)?.name === 'Twin Nova Pvt Ltd', 'companies row persisted in SQLite');
-    ok(db.prepare('SELECT name FROM branches WHERE id = ?').get(brId)?.name === 'South Branch', 'branches row persisted in SQLite');
-    ok(db.prepare('SELECT name FROM locations WHERE name = ?').get('Bengaluru')?.name === 'Bengaluru', 'locations row persisted in SQLite');
-    ok(db.prepare('SELECT name, parent_name FROM departments WHERE name = ?').get('Platform')?.parent_name === 'Product', 'departments row persisted in SQLite');
-    ok(db.prepare('SELECT start_time FROM shifts WHERE id = ?').get(dayShiftId)?.start_time === '09:30', 'Edited shift saved in SQLite shifts table');
-    ok(db.prepare('SELECT status, locked_by FROM payroll_periods WHERE month = ?').get('2026-11')?.status === 'locked', 'payroll_periods locked state persisted in SQLite');
-    ok(db.prepare('SELECT progress FROM performance_goals WHERE id = ?').get(goalId)?.progress === 85, 'performance_goals edited progress persisted in SQLite');
-    ok(db.prepare('SELECT rating FROM performance_reviews WHERE uid = ?').get(empId)?.rating === 5, 'performance_reviews row persisted in SQLite');
-    ok(db.prepare('SELECT shift_val FROM roster WHERE uid = ? AND date = ?').get(empId, '2026-12-23')?.shift_val === 'off', 'roster row persisted in SQLite');
-    ok(db.prepare('SELECT status FROM decisions WHERE uid = ? AND dec_key = ?').get(empId, 'lv_' + lvId)?.status === 'approved', 'Leave approval decision persisted in SQLite');
-    ok(db.prepare('SELECT COUNT(*) n FROM backup_metadata').get().n >= 1, 'backup_metadata row recorded in SQLite');
-    ok(db.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action = 'Report downloaded'").get().n >= 1, 'Payroll/report export audit event recorded in SQLite');
-    db.close();
+    console.log('\n3. Direct MongoDB Check, Server Restart & Post-Restart Reload Verification');
+    const mc = new MongoClient(mongo.uri); await mc.connect();
+    const mdb = mc.db(mongo.dbName);
+    ok((await mdb.collection('companies').findOne({ id: compId }))?.name === 'Twin Nova Pvt Ltd', 'companies doc persisted in MongoDB');
+    ok((await mdb.collection('branches').findOne({ id: brId }))?.name === 'South Branch', 'branches doc persisted in MongoDB');
+    ok((await mdb.collection('locations').findOne({ name: 'Bengaluru' }))?.name === 'Bengaluru', 'locations doc persisted in MongoDB');
+    ok((await mdb.collection('departments').findOne({ name: 'Platform' }))?.parent_name === 'Product', 'departments doc persisted in MongoDB');
+    ok((await mdb.collection('shifts').findOne({ id: dayShiftId }))?.start_time === '09:30', 'Edited shift saved in MongoDB shifts collection');
+    ok((await mdb.collection('payroll_periods').findOne({ month: '2026-11' }))?.status === 'locked', 'payroll_periods locked state persisted in MongoDB');
+    ok((await mdb.collection('performance_goals').findOne({ id: goalId }))?.progress === 85, 'performance_goals edited progress persisted in MongoDB');
+    ok((await mdb.collection('performance_reviews').findOne({ uid: empId }))?.rating === 5, 'performance_reviews doc persisted in MongoDB');
+    ok((await mdb.collection('roster').findOne({ uid: empId, date: '2026-12-23' }))?.shift_val === 'off', 'roster doc persisted in MongoDB');
+    ok((await mdb.collection('decisions').findOne({ uid: empId, dec_key: 'lv_' + lvId }))?.status === 'approved', 'Leave approval decision persisted in MongoDB');
+    ok((await mdb.collection('backup_metadata').countDocuments()) >= 1, 'backup_metadata doc recorded in MongoDB');
+    ok((await mdb.collection('audit_logs').countDocuments({ action: 'Report downloaded' })) >= 1, 'Payroll/report export audit event recorded in MongoDB');
+    await mc.close();
 
     // Restart server & verify browser reload + fresh login show edited shift, approved leave, goal, payroll lock
     srv.kill('SIGTERM');
@@ -324,6 +324,7 @@ async function uiSignIn(page, base, username, password) {
   } finally {
     if (browser) try { await browser.close(); } catch (e) { }
     if (srv) try { srv.kill('SIGTERM'); } catch (e) { }
+    await mongo.stop();
     await sleep(600);
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { }
   }

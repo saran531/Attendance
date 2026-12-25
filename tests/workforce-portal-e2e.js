@@ -10,7 +10,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const Database = require('better-sqlite3');
+const { MongoClient } = require('mongodb');
+const { startTestMongo } = require('./mongo-helper');
 const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
@@ -109,14 +110,15 @@ async function uiSignIn(page, base, username, password, newPw) {
 }
 
 (async () => {
+  const mongo = await startTestMongo('twin_nova_wf_e2e');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'att-wf-e2e-'));
   const port = 3991;
   const base = 'http://127.0.0.1:' + port + '/';
-  const dbPath = path.join(tmp, 'db', 'attendance.db');
   const env = {
     ...process.env,
+    ...mongo.env,
     PORT: String(port), HOST: '127.0.0.1',
-    DATA_DIR: path.join(tmp, 'data'), DB_PATH: dbPath,
+    DATA_DIR: path.join(tmp, 'data'),
     BACKUP_PASSPHRASE: 'Workforce-Test-Passphrase-2026!'
   };
 
@@ -364,20 +366,21 @@ async function uiSignIn(page, base, username, password, newPw) {
     await mgrCtx.close();
 
     // Direct SQLite schema/table check & server restart
-    console.log('\n5. SQLite Verification, Admin Audit Logs & Restart Persistence');
-    const db = new Database(dbPath, { readonly: true });
-    const corrDb = db.prepare('SELECT kind, cert_json FROM attendance_corrections WHERE id = ?').get(corrId);
-    const decDb = db.prepare('SELECT status, comment, chain_json FROM decisions WHERE uid = ? AND dec_key = ?').get(suryaId, 'cr_' + corrId);
-    const notifCnt = db.prepare('SELECT COUNT(*) n FROM notifications WHERE uid = ?').get(suryaId).n;
-    const migV = db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v;
-    db.close();
+    console.log('\n5. MongoDB Verification, Admin Audit Logs & Restart Persistence');
+    const mc = new MongoClient(mongo.uri); await mc.connect();
+    const mdb = mc.db(mongo.dbName);
+    const corrDb = await mdb.collection('attendance_corrections').findOne({ id: corrId });
+    const decDb = await mdb.collection('decisions').findOne({ uid: suryaId, dec_key: 'cr_' + corrId });
+    const notifCnt = await mdb.collection('notifications').countDocuments({ uid: suryaId });
+    const migDoc = await mdb.collection('schema_migrations').find().sort({ version: -1 }).limit(1).next();
+    await mc.close();
 
-    eq(migV, 4, 'Schema migration version 4 applied');
-    eq(corrDb.kind, 'missed_out', 'attendance_corrections.kind persisted in SQLite');
-    ok(!!corrDb.cert_json && corrDb.cert_json.includes('proof.pdf'), 'attendance_corrections.cert_json persisted in SQLite');
-    eq(decDb.status, 'approved', 'Approval decision persisted in SQLite');
-    ok(decDb.chain_json.includes('"byRole":"manager"'), 'Approval chain records approver role in SQLite');
-    ok(notifCnt >= 2, 'Welcome, first-login and decision notifications saved in SQLite');
+    eq(migDoc && migDoc.version, 1, 'MongoDB baseline schema migration version 1 applied');
+    eq(corrDb.kind, 'missed_out', 'attendance_corrections.kind persisted in MongoDB');
+    ok(!!corrDb.cert && corrDb.cert.name.includes('proof.pdf'), 'attendance_corrections.cert persisted in MongoDB');
+    eq(decDb.status, 'approved', 'Approval decision persisted in MongoDB');
+    ok(Array.isArray(decDb.chain) && decDb.chain.some(x => x.byRole === 'manager'), 'Approval chain records approver role in MongoDB');
+    ok(notifCnt >= 2, 'Welcome, first-login and decision notifications saved in MongoDB');
 
     // Admin Sign-in History & Audit Trail check after restart
     srv.kill('SIGTERM');
@@ -405,6 +408,7 @@ async function uiSignIn(page, base, username, password, newPw) {
   } finally {
     if (browser) try { await browser.close(); } catch (e) { }
     if (srv) try { srv.kill('SIGTERM'); } catch (e) { }
+    await mongo.stop();
     await sleep(600);
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { }
   }

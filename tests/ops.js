@@ -2,6 +2,7 @@
 /* Tests for lib/ops.js: withdrawn requests, bulk approval, rejection reasons, payroll periods (prepare, verify, lock, unlock),
    onboarding, offboarding, departments, shift editing and preferences. Run with:  node tests/ops.js  (Node 18+, no browser) */
 const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
+const { startTestMongo } = require('./mongo-helper');
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'ops-')), PORT = 3961, B = 'http://127.0.0.1:' + PORT;
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  ✗ ' + m); } };
 function client() {
@@ -15,8 +16,9 @@ function client() {
 }
 const add = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 (async () => {
-  const srv = spawn('node', [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT, DATA_DIR: DATA, HOST: '127.0.0.1' }, stdio: 'ignore' });
-  await new Promise(r => setTimeout(r, 1500));
+  const mongo = await startTestMongo('twin_nova_ops_test');
+  const srv = spawn('node', [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, ...mongo.env, PORT, DATA_DIR: DATA, HOST: '127.0.0.1' }, stdio: 'ignore' });
+  for (let i = 0; i < 80; i++) { try { if ((await fetch(B + '/healthz')).ok) break; } catch (e) { } await new Promise(r => setTimeout(r, 150)); }
   try {
     const A = client(); await A.call('POST', '/api/setup', { org: 'T', name: 'Ad', username: 'admin', password: 'Passw0rd!', region: 'HQ', tz: 'Asia/Kolkata' });
     ok((await A.state()).settings.leaveTypes.some(t => t.name === 'Annual leave'), 'fresh workspace starts with default leave types');
@@ -95,5 +97,5 @@ const add = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.get
     st = await A.state(); ok((st.users[raj].docs || []).length === 2 && !(st.users[mina].docs || []).length, 'document upload only ever touches your own record');
     ok(!(await H.err('perfList', { id: raj })), 'HR can read performance in company scope');
     console.log(pass + ' passed, ' + fail + ' failed'); if (fail) process.exitCode = 1;
-  } finally { srv.kill(); }
+  } finally { srv.kill(); await mongo.stop(); try { fs.rmSync(DATA, { recursive: true, force: true }); } catch (e) { } }
 })().catch(e => { console.log('ERR', e); process.exit(1); });

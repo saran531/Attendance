@@ -30,6 +30,9 @@ data/certs/
 data/docs/
 *.enc
 *.bak
+*.key
+*.pem
+mongo-backup*
 
 # Generated exports & logs
 *.log

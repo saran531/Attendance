@@ -255,7 +255,7 @@ UI.hasPerm = (D, p) => {
 };
 
 /* ---------- shared live clock, working hours counter & break timer ----------
-   Source of truth is always persisted SQLite timestamps (rec.in, rec.out, rec.segs, rec.breaks)
+   Source of truth is always persisted MongoDB timestamps (rec.in, rec.out, rec.segs, rec.breaks)
    paired with server-synchronized time (D.now + (Date.now() - D._fetchAt)).
    No 1-second API calls and no DB writes per second. */
 UI.liveClock = (() => {
@@ -546,6 +546,103 @@ UI.bindMyClock = (pane, onDone) => {
     }
   });
 };
+
+// ---------- reusable password visibility eye toggle (static & dynamic forms)
+const pwIcon = revealed => {
+  if (window.Icons && typeof window.Icons.svg === 'function') {
+    return window.Icons.svg(revealed ? 'eyeOff' : 'eye', 18);
+  }
+  return revealed
+    ? '<svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.7 5.1A10.9 10.9 0 0 1 12 5c6 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.2"/><path d="M6.6 6.6A18.3 18.3 0 0 0 2 12s4 7 10 7a10.4 10.4 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="m2 2 20 20"/></svg>'
+    : '<svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+};
+
+UI.setPwToggleState = (inp, btn, revealed) => {
+  if (!inp || !btn) return;
+  const _t = (window.i18n && typeof window.i18n.T === 'function') ? window.i18n.T : (typeof T === 'function' ? T : null);
+  const label = revealed ? (_t ? _t('signin.hidePassword') : 'Hide password') : (_t ? _t('signin.showPassword') : 'Show password');
+  btn.innerHTML = pwIcon(revealed);
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('title', label);
+  btn.setAttribute('aria-pressed', revealed ? 'true' : 'false');
+};
+
+UI.enhancePasswordFields = (root) => {
+  if (typeof document === 'undefined') return;
+  const scope = root || document;
+  if (!scope.querySelectorAll) return;
+  const inputs = [];
+  if (scope.matches && scope.matches('input[type="password"]')) inputs.push(scope);
+  scope.querySelectorAll('input[type="password"]').forEach(el => inputs.push(el));
+
+  inputs.forEach(inp => {
+    if (inp.dataset.pwEnhanced === '1' || inp.hasAttribute('data-no-pw-toggle')) return;
+    inp.dataset.pwEnhanced = '1';
+
+    let wrap = inp.parentElement;
+    if (!wrap || !wrap.classList.contains('pw-wrap')) {
+      wrap = document.createElement('div');
+      wrap.className = 'pw-wrap';
+      inp.parentNode.insertBefore(wrap, inp);
+      wrap.appendChild(inp);
+    }
+
+    let btn = wrap.querySelector(':scope > button.pw-toggle');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pw-toggle';
+      wrap.appendChild(btn);
+    } else {
+      btn.type = 'button';
+    }
+
+    const sync = () => UI.setPwToggleState(inp, btn, inp.type === 'text');
+    sync();
+
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const start = inp.selectionStart;
+      const end = inp.selectionEnd;
+      const reveal = inp.type === 'password';
+      inp.type = reveal ? 'text' : 'password';
+      sync();
+      try {
+        inp.focus({ preventScroll: true });
+        if (typeof start === 'number' && typeof end === 'number') inp.setSelectionRange(start, end);
+      } catch (_) { }
+    });
+
+    if (inp.form && !inp.form.__pwResetBound) {
+      inp.form.__pwResetBound = true;
+      inp.form.addEventListener('reset', () => {
+        inp.form.querySelectorAll('input[data-pw-enhanced="1"]').forEach(f => {
+          f.type = 'password';
+          const w = f.closest('.pw-wrap');
+          const b = w && w.querySelector(':scope > button.pw-toggle');
+          if (b) UI.setPwToggleState(f, b, false);
+        });
+      });
+    }
+  });
+};
+
+if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+  const startPwObserver = () => {
+    UI.enhancePasswordFields(document);
+    const mo = new MutationObserver(muts => {
+      for (const m of muts) {
+        m.addedNodes.forEach(n => {
+          if (n.nodeType === 1) UI.enhancePasswordFields(n);
+        });
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+  };
+  if (document.body) startPwObserver();
+  else document.addEventListener('DOMContentLoaded', startPwObserver);
+}
 
 if (typeof module !== 'undefined' && module.exports) module.exports = UI;
 else window.UI = UI;

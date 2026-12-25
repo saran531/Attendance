@@ -55,6 +55,9 @@ function render(d) {
       <div class="card"><h2>Runtime</h2><div class="kv">
         <dt>Product version</dt><dd>${esc(data.version || '')}</dd>
         <dt>Node.js</dt><dd>${esc(data.node || '')}</dd>
+        <dt>Database engine</dt><dd>${esc(data.dbEngine || 'MongoDB')}${data.dbName ? ` (${esc(data.dbName)})` : ''}</dd>
+        <dt>Database status</dt><dd>${data.dbOk === false ? Kit.tag('Disconnected', 't-no') : Kit.tag('Connected', 't-ok')}</dd>
+        <dt>Transactions</dt><dd>${data.dbTransactions ? 'Enabled (Replica Set / Atlas)' : 'Standalone'}</dd>
         <dt>Uptime</dt><dd>${esc(String(data.uptimeHours || 0))} hours</dd>
         <dt>Memory</dt><dd>${esc(String(data.memoryMB || 0))} MB</dd>
         <dt>Database size</dt><dd>${esc(bytes((data.dbMB || 0) * 1048576))}</dd>

@@ -1,68 +1,61 @@
 'use strict';
+/* MongoDB repository for uploaded file metadata (photos, certificates, documents). */
 
-module.exports = function createFilesRepo(db) {
-  const stmtUpsert = db.prepare(`
-    INSERT INTO files (id, uid, kind, ref_id, date, rel_path, orig_name, mime_type, size_bytes, created)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      uid = excluded.uid, kind = excluded.kind, ref_id = excluded.ref_id,
-      date = excluded.date, rel_path = excluded.rel_path, orig_name = excluded.orig_name,
-      mime_type = excluded.mime_type, size_bytes = excluded.size_bytes, created = excluded.created
-  `);
-  const stmtDeleteById = db.prepare('DELETE FROM files WHERE id = ?');
-  const stmtDeleteByRef = db.prepare('DELETE FROM files WHERE kind = ? AND ref_id = ?');
-  const stmtDeletePhoto = db.prepare("DELETE FROM files WHERE kind = 'photo' AND uid = ? AND date = ?");
-  const stmtDeletePhotosBefore = db.prepare("DELETE FROM files WHERE kind = 'photo' AND date < ?");
-  const stmtDeleteUserFiles = db.prepare('DELETE FROM files WHERE uid = ?');
-  const stmtGetByUser = db.prepare('SELECT * FROM files WHERE uid = ? ORDER BY created DESC');
-  const stmtGetAll = db.prepare('SELECT * FROM files ORDER BY created DESC');
-  const stmtCount = db.prepare('SELECT COUNT(*) AS cnt FROM files');
+module.exports = function createFilesRepo(conn) {
+  const sOpt = () => { const s = conn.getActiveSession(); return s ? { session: s } : {}; };
+  const col = () => conn.collection('files');
 
-  function upsert(f) {
-    stmtUpsert.run(
-      f.id,
-      f.uid,
-      f.kind,
-      f.refId || '',
-      f.date || '',
-      f.relPath,
-      f.origName || '',
-      f.mimeType || '',
-      +f.sizeBytes || 0,
-      f.created || Date.now()
+  async function upsert(f) {
+    await col().updateOne(
+      { id: f.id },
+      {
+        $set: {
+          id: f.id,
+          uid: f.uid,
+          kind: f.kind,
+          ref_id: f.refId || '',
+          date: f.date || '',
+          rel_path: f.relPath,
+          orig_name: f.origName || '',
+          mime_type: f.mimeType || '',
+          size_bytes: +f.sizeBytes || 0,
+          created: f.created || Date.now()
+        }
+      },
+      { upsert: true, ...sOpt() }
     );
   }
 
-  function removeById(id) {
-    stmtDeleteById.run(id);
+  async function removeById(id) {
+    await col().deleteOne({ id }, sOpt());
   }
 
-  function removeByRef(kind, refId) {
-    stmtDeleteByRef.run(kind, refId);
+  async function removeByRef(kind, refId) {
+    await col().deleteMany({ kind, ref_id: refId }, sOpt());
   }
 
-  function removePhoto(uid, date) {
-    stmtDeletePhoto.run(uid, date);
+  async function removePhoto(uid, date) {
+    await col().deleteMany({ kind: 'photo', uid, date }, sOpt());
   }
 
-  function removePhotosBefore(cutoffDate) {
-    return stmtDeletePhotosBefore.run(cutoffDate).changes;
+  async function removePhotosBefore(cutoffDate) {
+    return (await col().deleteMany({ kind: 'photo', date: { $lt: cutoffDate } }, sOpt())).deletedCount;
   }
 
-  function removeByUser(uid) {
-    stmtDeleteUserFiles.run(uid);
+  async function removeByUser(uid) {
+    await col().deleteMany({ uid }, sOpt());
   }
 
-  function listByUser(uid) {
-    return stmtGetByUser.all(uid);
+  async function listByUser(uid) {
+    return col().find({ uid }, sOpt()).sort({ created: -1 }).toArray();
   }
 
-  function listAll() {
-    return stmtGetAll.all();
+  async function listAll() {
+    return col().find({}, sOpt()).sort({ created: -1 }).toArray();
   }
 
-  function count() {
-    return stmtCount.get().cnt;
+  async function count() {
+    return col().countDocuments({}, sOpt());
   }
 
   return {

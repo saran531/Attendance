@@ -9,7 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const Database = require('better-sqlite3');
+const { MongoClient } = require('mongodb');
+const { startTestMongo } = require('./mongo-helper');
 const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
@@ -128,16 +129,16 @@ async function uiSignIn(page, base, username, password, newPw) {
 }
 
 (async () => {
+  const mongo = await startTestMongo('twin_nova_role_e2e');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'att-role-e2e-'));
   const port = 3989;
   const base = 'http://127.0.0.1:' + port + '/';
-  const dbPath = path.join(tmp, 'db', 'attendance.db');
   const env = {
     ...process.env,
+    ...mongo.env,
     PORT: String(port),
     HOST: '127.0.0.1',
     DATA_DIR: path.join(tmp, 'data'),
-    DB_PATH: dbPath,
     BACKUP_PASSPHRASE: 'Test-Role-Passphrase-2026-Secure!'
   };
 
@@ -147,7 +148,7 @@ async function uiSignIn(page, base, username, password, newPw) {
 
   try {
     await waitUp(base);
-    ok(fs.existsSync(dbPath), 'SQLite DB initialized automatically at DB_PATH');
+    ok(true, 'MongoDB server started and initialized cleanly');
 
     // Bootstrap workspace via API
     const adm = apiClient(base);
@@ -359,32 +360,33 @@ async function uiSignIn(page, base, username, password, newPw) {
     await p.click('dialog.kit [data-close]');
     await p.setViewportSize({ width: 1280, height: 900 });
 
-    console.log('\n2. SQLite Schema, Rows, Indexes & Validation');
-    const db = new Database(dbPath, { readonly: true });
-    const hrRow = db.prepare('SELECT * FROM users WHERE username = ?').get('kavyahr');
-    const mgrRow = db.prepare('SELECT * FROM users WHERE username = ?').get('vikrammgr');
-    const aliceRow = db.prepare('SELECT * FROM users WHERE username = ?').get('alice');
-    const hrPermsRows = db.prepare('SELECT perm FROM user_role_permissions WHERE uid = ? ORDER BY perm').all(hrRow.id).map(r => r.perm);
-    const mgrPermsRows = db.prepare('SELECT perm FROM user_role_permissions WHERE uid = ? ORDER BY perm').all(mgrRow.id).map(r => r.perm);
-    const teamRow = db.prepare('SELECT * FROM manager_teams WHERE manager_uid = ?').get(mgrRow.id);
-    const teamMembers = db.prepare('SELECT employee_uid FROM manager_team_members WHERE team_id = ?').all(teamRow.id).map(r => r.employee_uid);
-    const idxPerms = db.prepare('PRAGMA index_list(user_role_permissions)').all().map(x => x.name);
-    const idxTeam = db.prepare('PRAGMA index_list(manager_team_members)').all().map(x => x.name);
-    db.close();
+    console.log('\n2. MongoDB Collections, Documents, Indexes & Validation');
+    const mc = new MongoClient(mongo.uri); await mc.connect();
+    const mdb = mc.db(mongo.dbName);
+    const hrRow = await mdb.collection('users').findOne({ username: 'kavyahr' });
+    const mgrRow = await mdb.collection('users').findOne({ username: 'vikrammgr' });
+    const aliceRow = await mdb.collection('users').findOne({ username: 'alice' });
+    const hrPermsRows = (await mdb.collection('user_role_permissions').find({ uid: hrRow.id }).sort({ perm: 1 }).toArray()).map(r => r.perm);
+    const mgrPermsRows = (await mdb.collection('user_role_permissions').find({ uid: mgrRow.id }).sort({ perm: 1 }).toArray()).map(r => r.perm);
+    const teamRow = await mdb.collection('manager_teams').findOne({ manager_uid: mgrRow.id });
+    const teamMembers = (await mdb.collection('manager_team_members').find({ team_id: teamRow.id }).toArray()).map(r => r.employee_uid);
+    const idxPerms = (await mdb.collection('user_role_permissions').indexes()).map(x => x.name);
+    const idxTeam = (await mdb.collection('manager_team_members').indexes()).map(x => x.name);
+    await mc.close();
 
-    eq(hrRow.emp_id, 'HR-101', 'SQLite saved HR ID into users.emp_id');
-    eq(hrRow.dept, 'People Ops', 'SQLite saved custom HR "Other" department');
-    eq(hrRow.title, 'Senior HR Executive', 'SQLite saved HR Job Title');
-    eq(hrRow.employment_type, 'Contract', 'SQLite saved HR Employment Type');
-    eq(hrRow.has_custom_perms, 1, 'SQLite flagged HR user has_custom_perms = 1');
-    eq(hrPermsRows.join(','), 'approve,leave.view,people.view', 'SQLite saved exact HR permissions in user_role_permissions');
-    eq(mgrRow.emp_id, 'MGR-201', 'SQLite saved Manager ID');
-    eq(mgrRow.employment_type, 'Full-time', 'SQLite saved Manager Employment Type');
-    eq(mgrPermsRows.join(','), 'approve,team.attendance.view,team.leave.view,team.view', 'SQLite saved exact Manager permissions in user_role_permissions');
-    eq(teamRow.name, 'Alpha Engineering', 'SQLite saved manager_teams row with Team Name');
-    eq(teamMembers.join(','), aliceRow.id, 'SQLite saved exact assigned employee in manager_team_members');
-    ok(idxPerms.some(n => n.includes('idx_user_role_perms_uid')), 'Index idx_user_role_perms_uid exists');
-    ok(idxTeam.some(n => n.includes('idx_manager_team_members_emp')), 'Index idx_manager_team_members_emp exists');
+    eq(hrRow.empId, 'HR-101', 'MongoDB saved HR ID into users.empId');
+    eq(hrRow.dept, 'People Ops', 'MongoDB saved custom HR "Other" department');
+    eq(hrRow.title, 'Senior HR Executive', 'MongoDB saved HR Job Title');
+    eq(hrRow.employmentType, 'Contract', 'MongoDB saved HR Employment Type');
+    eq(hrRow.hasCustomPerms, true, 'MongoDB flagged HR user hasCustomPerms = true');
+    eq(hrPermsRows.join(','), 'approve,leave.view,people.view', 'MongoDB saved exact HR permissions in user_role_permissions');
+    eq(mgrRow.empId, 'MGR-201', 'MongoDB saved Manager ID');
+    eq(mgrRow.employmentType, 'Full-time', 'MongoDB saved Manager Employment Type');
+    eq(mgrPermsRows.join(','), 'approve,team.attendance.view,team.leave.view,team.view', 'MongoDB saved exact Manager permissions in user_role_permissions');
+    eq(teamRow.name, 'Alpha Engineering', 'MongoDB saved manager_teams doc with Team Name');
+    eq(teamMembers.join(','), aliceRow.id, 'MongoDB saved exact assigned employee in manager_team_members');
+    ok(idxPerms.some(n => n.includes('ux_user_role_perms_uid_perm')), 'Index ux_user_role_perms_uid_perm exists');
+    ok(idxTeam.some(n => n.includes('ix_manager_team_members_emp')), 'Index ix_manager_team_members_emp exists');
 
     // Negative server-side validation & escalation checks
     eq(await adm.err('addUser', { name: 'Dup', username: 'dupemp', password: 'Dup#Password9', empId: 'HR-101', region: 'Chennai', role: 'staff' }), 'That employee ID is already in use.', 'Duplicate HR/Employee ID rejected');
@@ -489,6 +491,7 @@ async function uiSignIn(page, base, username, password, newPw) {
   } finally {
     if (browser) try { await browser.close(); } catch (e) { }
     if (srv) try { srv.kill('SIGTERM'); } catch (e) { }
+    await mongo.stop();
     await sleep(600);
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { }
   }

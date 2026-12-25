@@ -1,73 +1,69 @@
 'use strict';
+/* MongoDB repository for sessions with TTL index support on expiresAt. */
 
-module.exports = function createSessionsRepo(db) {
-  const stmtCreate = db.prepare(
-    'INSERT INTO sessions (token_hash, uid, created_at, last_seen, ip, ua) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(token_hash) DO UPDATE SET uid = excluded.uid, created_at = excluded.created_at, last_seen = excluded.last_seen, ip = excluded.ip, ua = excluded.ua'
-  );
-  const stmtGet = db.prepare('SELECT token_hash, uid, created_at, last_seen, ip, ua FROM sessions WHERE token_hash = ?');
-  const stmtTouch = db.prepare('UPDATE sessions SET last_seen = ? WHERE token_hash = ?');
-  const stmtDelete = db.prepare('DELETE FROM sessions WHERE token_hash = ?');
-  const stmtDeleteUserAll = db.prepare('DELETE FROM sessions WHERE uid = ?');
-  const stmtDeleteUserExcept = db.prepare('DELETE FROM sessions WHERE uid = ? AND token_hash != ?');
-  const stmtListUser = db.prepare('SELECT token_hash, uid, created_at, last_seen, ip, ua FROM sessions WHERE uid = ? ORDER BY last_seen DESC');
-  const stmtFindPrefix = db.prepare('SELECT token_hash FROM sessions WHERE uid = ? AND token_hash LIKE ? LIMIT 1');
-  const stmtClear = db.prepare('DELETE FROM sessions');
-  const stmtPrune = db.prepare('DELETE FROM sessions WHERE created_at < ?');
-  const stmtCount = db.prepare('SELECT COUNT(*) AS cnt FROM sessions');
+module.exports = function createSessionsRepo(conn) {
+  const sOpt = () => { const s = conn.getActiveSession(); return s ? { session: s } : {}; };
+  const col = () => conn.collection('sessions');
 
-  function create(tokenHash, uid, createdAt, lastSeen, ip, ua) {
-    stmtCreate.run(tokenHash, uid, createdAt, lastSeen, ip || '', ua || '');
+  async function create(tokenHash, uid, createdAt, lastSeen, ip, ua, maxAgeMs = 168 * 3600e3) {
+    const expiresAt = new Date(createdAt + Math.max(3600e3, +maxAgeMs || 168 * 3600e3));
+    await col().updateOne(
+      { token_hash: tokenHash },
+      { $set: { token_hash: tokenHash, uid, created_at: createdAt, last_seen: lastSeen, ip: ip || '', ua: ua || '', expiresAt } },
+      { upsert: true, ...sOpt() }
+    );
   }
 
-  function get(tokenHash) {
-    const r = stmtGet.get(tokenHash);
+  async function get(tokenHash) {
+    const r = await col().findOne({ token_hash: tokenHash }, sOpt());
     if (!r) return null;
-    return { key: r.token_hash, uid: r.uid, at: r.created_at, last: r.last_seen, ip: r.ip, ua: r.ua };
+    return { key: r.token_hash, uid: r.uid, at: r.created_at, last: r.last_seen, ip: r.ip || '', ua: r.ua || '' };
   }
 
-  function touch(tokenHash, lastSeen) {
-    stmtTouch.run(lastSeen, tokenHash);
+  async function touch(tokenHash, lastSeen) {
+    await col().updateOne({ token_hash: tokenHash }, { $set: { last_seen: lastSeen } }, sOpt());
   }
 
-  function remove(tokenHash) {
-    stmtDelete.run(tokenHash);
+  async function remove(tokenHash) {
+    await col().deleteOne({ token_hash: tokenHash }, sOpt());
   }
 
-  function removeByUser(uid, exceptKey) {
-    if (exceptKey) stmtDeleteUserExcept.run(uid, exceptKey);
-    else stmtDeleteUserAll.run(uid);
+  async function removeByUser(uid, exceptKey) {
+    const q = exceptKey ? { uid, token_hash: { $ne: exceptKey } } : { uid };
+    await col().deleteMany(q, sOpt());
   }
 
-  function listByUser(uid, currentKey) {
-    return stmtListUser.all(uid).map(r => ({
+  async function listByUser(uid, currentKey) {
+    const rows = await col().find({ uid }, sOpt()).sort({ last_seen: -1 }).toArray();
+    return rows.map(r => ({
       id: r.token_hash.slice(0, 16),
-      ip: r.ip,
-      ua: r.ua,
+      ip: r.ip || '',
+      ua: r.ua || '',
       at: r.created_at,
       last: r.last_seen,
       current: r.token_hash === currentKey
     }));
   }
 
-  function removeByPrefix(uid, prefix) {
+  async function removeByPrefix(uid, prefix) {
     const safePrefix = String(prefix || '').replace(/[^a-f0-9]/gi, '');
     if (!safePrefix) return false;
-    const row = stmtFindPrefix.get(uid, safePrefix + '%');
+    const row = await col().findOne({ uid, token_hash: { $regex: '^' + safePrefix } }, sOpt());
     if (!row) return false;
-    stmtDelete.run(row.token_hash);
+    await col().deleteOne({ token_hash: row.token_hash }, sOpt());
     return true;
   }
 
-  function clear() {
-    stmtClear.run();
+  async function clear() {
+    await col().deleteMany({}, sOpt());
   }
 
-  function pruneOlderThan(cutoffAt) {
-    return stmtPrune.run(cutoffAt).changes;
+  async function pruneOlderThan(cutoffAt) {
+    return (await col().deleteMany({ created_at: { $lt: cutoffAt } }, sOpt())).deletedCount;
   }
 
-  function count() {
-    return stmtCount.get().cnt;
+  async function count() {
+    return col().countDocuments({}, sOpt());
   }
 
   return {

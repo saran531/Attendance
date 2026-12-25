@@ -12,7 +12,7 @@ let tab = 'backup';
 let restoreDoc = null, restoreName = '', restoreMeta = null;
 let seeds = null, seedsBusy = false;
 
-const backupCard = () => `<div class="card"><div class="sec-head"><h2>Download a backup</h2><div class="btnrow"><button type="button" class="pri sm" data-act="downloadSqlite">Download SQLite (.db)</button><button type="button" class="sec sm" data-act="downloadBackup">Download JSON</button></div></div>
+const backupCard = () => `<div class="card"><div class="sec-head"><h2>Download a backup</h2><div class="btnrow"><button type="button" class="pri sm" data-act="downloadMongo">Download MongoDB archive</button><button type="button" class="sec sm" data-act="downloadBackup">Download JSON</button></div></div>
   <p class="note" style="margin:0 0 8px">The file contains every person, attendance record, request, policy and log. Treat it as confidential. The server also writes an encrypted nightly backup and one before every restore or erase.</p>
   <div class="kv"><dt>Organisation</dt><dd>${esc(S().org || '')}</dd><dt>People</dt><dd>${esc(String(Kit.allUsers(true).length))}</dd><dt>Time zone</dt><dd>${esc(S().tz || '')}</dd></div>
   <p class="note" style="margin:10px 0 0">On-server backups are stored in the configured backup directory (<span class="code">DATA_DIR/backups</span>) encrypted with <span class="code">BACKUP_PASSPHRASE</span>. Local backups alone are <b>not</b> off-server backups — copy them to external/off-site storage regularly and store the passphrase separately.</p></div>`;
@@ -138,7 +138,7 @@ function bind(pane) {
     UI.actions(pane, {
       tab: t => { tab = t; render(D()); },
       downloadBackup: () => { location.href = '/api/backup'; },
-      downloadSqlite: () => { location.href = '/api/backup?format=sqlite'; },
+      downloadMongo: () => { location.href = '/api/backup?format=mongo'; },
     healthRefresh: () => { healthData = null; loadHealth(); },
       restoreGo, restoreClear: () => { restoreDoc = null; restoreMeta = null; restoreName = ''; render(D()); },
       loadSeeds,

@@ -15,7 +15,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const Database = require('better-sqlite3');
+const { MongoClient } = require('mongodb');
+const { startTestMongo } = require('./mongo-helper');
 const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
@@ -102,16 +103,16 @@ function extractToken(url) {
   return m ? m[1] : '';
 }
 
-async function startServer(port, dataDir, dbPath, smtpPort, mailLog) {
+async function startServer(port, dataDir, mongoEnv, smtpPort, mailLog) {
   const base = `http://127.0.0.1:${port}/`;
   const srv = spawn('node', ['server.js'], {
     cwd: ROOT,
     env: {
       ...process.env,
+      ...mongoEnv,
       PORT: String(port),
       HOST: '127.0.0.1',
       DATA_DIR: dataDir,
-      DB_PATH: dbPath,
       APP_URL: `http://127.0.0.1:${port}`,
       SMTP_HOST: '127.0.0.1',
       SMTP_PORT: String(smtpPort),
@@ -124,9 +125,9 @@ async function startServer(port, dataDir, dbPath, smtpPort, mailLog) {
     },
     stdio: 'ignore'
   });
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 80; i++) {
     try { if ((await fetch(base + 'healthz')).ok) return { srv, base }; } catch (_) {}
-    await sleep(100);
+    await sleep(150);
   }
   try { srv.kill(); } catch (_) {}
   throw new Error('Server failed to start');
@@ -143,9 +144,9 @@ async function stopProc(p) {
 }
 
 (async () => {
+  const mongo = await startTestMongo('twin_nova_inv_e2e');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'att-inv-e2e-'));
   const dataDir = path.join(tmp, 'data');
-  const dbPath = path.join(tmp, 'db', 'attendance.db');
   const mailLog = path.join(tmp, 'mail.log');
   const smtpPort = 2529;
   const port = 3979;
@@ -156,7 +157,7 @@ async function stopProc(p) {
   });
   await sleep(300);
 
-  let srvObj = await startServer(port, dataDir, dbPath, smtpPort, mailLog);
+  let srvObj = await startServer(port, dataDir, mongo.env, smtpPort, mailLog);
   let browser = await launchBrowser();
   const jsErrors = [];
 
@@ -247,13 +248,14 @@ async function stopProc(p) {
     ok(doneTxt.includes('Your password has been set successfully') && doneTxt.includes('sign in with your username and new password'), 'Success message displayed');
 
     // Verify SQLite state directly
-    const db = new Database(dbPath, { readonly: true });
-    const amaranRow = db.prepare("SELECT id, username, algo, hash, must_change FROM users WHERE username='amaran'").get();
-    const resetsLeft = db.prepare('SELECT COUNT(*) AS n FROM password_resets WHERE uid=?').get(amaranRow.id).n;
-    const auditRow = db.prepare('SELECT action, detail FROM audit_logs WHERE by_uid=? ORDER BY id DESC LIMIT 1').get(amaranRow.id);
-    db.close();
-    ok(amaranRow && amaranRow.algo === 'scrypt' && amaranRow.hash.length === 64 && amaranRow.must_change === 0, 'SQLite updated hash & cleared must_change');
-    ok(resetsLeft === 0, 'Invitation token invalidated/removed from SQLite password_resets');
+    const mc = new MongoClient(mongo.uri); await mc.connect();
+    const mdb = mc.db(mongo.dbName);
+    const amaranRow = await mdb.collection('users').findOne({ username: 'amaran' });
+    const resetsLeft = await mdb.collection('password_resets').countDocuments({ uid: amaranRow.id });
+    const auditRow = await mdb.collection('audit_logs').find({ by_uid: amaranRow.id }).sort({ at: -1, _id: -1 }).limit(1).next();
+    await mc.close();
+    ok(amaranRow && amaranRow.algo === 'scrypt' && amaranRow.hash.length === 64 && amaranRow.mustChange === false, 'MongoDB updated hash & cleared mustChange');
+    ok(resetsLeft === 0, 'Invitation token invalidated/removed from MongoDB password_resets');
     ok(auditRow && /invitation/i.test(auditRow.action) && !auditRow.detail.includes('Amaran#Pass123') && !auditRow.detail.includes(tok1), 'Audit log records event without password or token');
 
     // 3. Continue to Sign In -> username pre-filled -> Employee Dashboard (no 2nd pw prompt)
@@ -280,7 +282,7 @@ async function stopProc(p) {
 
     // 5. Server restart -> new password still works
     await stopProc(srvObj.srv);
-    srvObj = await startServer(port, dataDir, dbPath, smtpPort, mailLog);
+    srvObj = await startServer(port, dataDir, mongo.env, smtpPort, mailLog);
     const empAfter = apiClient(base);
     const loginAfter = await empAfter.login('amaran', 'Amaran#Pass123');
     ok(loginAfter.status === 200 && loginAfter.json?.ok, 'New password still works after server restart');
@@ -310,12 +312,11 @@ async function stopProc(p) {
     ok(newCheck.status === 200 && newCheck.json?.username === 'hrinv', 'New resent invitation token is valid');
 
     // Expired invitation test
-    const dbE = new Database(dbPath);
-    dbE.prepare('UPDATE password_resets SET exp = ? WHERE uid = ?').run(Date.now() - 1000, hrUid);
-    dbE.close();
-    // Restart so server reloads expired token from SQLite
+    const mc2 = new MongoClient(mongo.uri); await mc2.connect();
+    await mc2.db(mongo.dbName).collection('password_resets').updateOne({ uid: hrUid }, { $set: { exp: Date.now() - 1000, expiresAt: new Date(Date.now() - 1000) } });
+    await mc2.close();
     await stopProc(srvObj.srv);
-    srvObj = await startServer(port, dataDir, dbPath, smtpPort, mailLog);
+    srvObj = await startServer(port, dataDir, mongo.env, smtpPort, mailLog);
     const expCheck = await apiClient(base).post('/api/reset/validate', { token: extractToken(hrNewUrl) });
     ok(expCheck.status === 400 && /expired/i.test(expCheck.json?.error || ''), 'Expired invitation token rejected with clear message');
 
@@ -369,6 +370,8 @@ async function stopProc(p) {
     await browser.close();
     await stopProc(srvObj.srv);
     await stopProc(sink);
+    await mongo.stop();
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
   }
 
   console.log(`\nInvite & Setup E2E: ${pass} passed, ${fail} failed. Shots in ${SHOT_DIR}`);

@@ -79,7 +79,7 @@ function mailCard() {
         ${Kit.input('host', 'Mail server host', smtp.host || '', 'placeholder="smtp.example.com" maxlength="120"')}
         ${Kit.input('port', 'Port', smtp.port || 587, 'type="number" min="1" max="65535"')}
         ${Kit.input('user', 'Username', smtp.user || '', 'autocomplete="off" maxlength="120"')}
-        ${Kit.input('pass', 'Password', '', `type="password" autocomplete="new-password" placeholder="${smtp.pass ? 'Saved — leave blank to keep' : 'Password'}"`)}
+        ${Kit.input('pass', 'Password', '', `type="password" data-no-pw-toggle="1" autocomplete="new-password" placeholder="${smtp.pass ? 'Saved — leave blank to keep' : 'Password'}"`)}
         ${Kit.input('from', 'From address', smtp.from || '', 'placeholder="attendance@example.com" maxlength="120"')}
         <div>${Kit.check('secure', 'Use a secure connection (TLS on connect, usually port 465)', smtp.secure)}</div>
       </div>
@@ -126,7 +126,7 @@ function ssoCard() {
       <div class="form-grid">
         ${Kit.input('issuer', 'Provider address (issuer)', s.issuer || '', 'required maxlength="300" placeholder="https://login.microsoftonline.com/…"')}
         ${Kit.input('clientId', 'Client ID', s.clientId || '', 'maxlength="120"')}
-        ${Kit.input('clientSecret', 'Client secret', '', 'type="password" autocomplete="new-password" placeholder="' + (s.clientSecret ? 'Saved — leave blank to keep' : 'Client secret') + '"')}
+        ${Kit.input('clientSecret', 'Client secret', '', 'type="password" data-no-pw-toggle="1" autocomplete="new-password" placeholder="' + (s.clientSecret ? 'Saved — leave blank to keep' : 'Client secret') + '"')}
         ${Kit.input('name', 'Button label', s.name || 'Company login', 'maxlength="60"')}
         ${Kit.input('scope', 'Scopes', s.scope || 'openid email profile', 'maxlength="80"')}
         ${Kit.input('appUrl', 'App address (this site)', S().appUrl || '', 'placeholder="https://attendance.example.com" maxlength="300"')}

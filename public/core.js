@@ -253,15 +253,16 @@ function makeCore(env) {
     const flagged = mrows.filter(r => r.flags.length), missed = rows.reduce((a, r) => a + r.missed, 0);
     const range = dshort(from) + ' – ' + dlong(to), pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
     const td = 'style="padding:6px 8px;border-bottom:1px solid #e3e6eb;text-align:right"', th = 'style="padding:6px 8px;border-bottom:2px solid #1F2937;text-align:right;font-size:12px;color:#5b6472"';
-    const html = `<div style="font-family:Arial,sans-serif;color:#111827;font-size:14px;max-width:720px"><h2 style="margin:0 0 4px">Weekly attendance summary</h2><p style="margin:0 0 16px;color:#5b6472">${esc([ST().org, heading, range].filter(Boolean).join(' · '))}</p>
+    const org = String(ST().org || '').replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Attendance System';
+    const html = `<div style="font-family:Arial,sans-serif;color:#111827;font-size:14px;max-width:720px"><p style="margin:0 0 8px;color:#5b6472;font-size:12px;font-weight:bold">${esc(org)}</p><h2 style="margin:0 0 4px">Weekly attendance summary</h2><p style="margin:0 0 16px;color:#5b6472">${esc([org, heading, range].filter(Boolean).join(' · '))}</p>
 <p style="margin:0 0 16px"><b>${tot.p}</b> days present · <b>${tot.l}</b> late · <b>${fmtD(tot.v)}</b> leave days · <b>${pl(tot.ab, 'absence')}</b> · <b>${fmtH(tot.h)}</b> hours · <b>${fmtH(tot.o)}</b> overtime hours</p>
 <table style="border-collapse:collapse;width:100%"><tr><th style="padding:6px 8px;border-bottom:2px solid #1F2937;text-align:left;font-size:12px;color:#5b6472">Employee</th><th ${th}>Present</th><th ${th}>Late</th><th ${th}>Leave</th><th ${th}>Absent</th><th ${th}>Hours</th><th ${th}>Overtime</th></tr>
 ${rows.map(r => `<tr><td style="padding:6px 8px;border-bottom:1px solid #e3e6eb">${esc(r.name)}</td><td ${td}>${r.present}</td><td ${td}>${r.late}</td><td ${td}>${fmtD(r.leave)}</td><td ${td}>${r.absent}</td><td ${td}>${fmtH(r.hours)}</td><td ${td}>${fmtH(r.ot)}</td></tr>`).join('') || '<tr><td style="padding:6px 8px">No staff in scope.</td></tr>'}</table>
 <h3 style="margin:20px 0 6px">Needs attention (month to date)</h3>${flagged.length ? '<ul style="margin:0;padding-left:18px">' + flagged.map(r => `<li>${esc(r.name)}: ${esc(r.flags.join(', '))}</li>`).join('') + '</ul>' : '<p style="margin:0">Nobody is below the alert levels.</p>'}
 <h3 style="margin:20px 0 6px">Actions</h3><ul style="margin:0;padding-left:18px"><li>${pl(missed, 'missed clock-out')} in this period</li></ul>
-<p style="margin:20px 0 0;color:#5b6472;font-size:12px">Alert levels: below ${ST().alertRate}% attendance or ${ST().lateLimit}+ late arrivals in a month.</p></div>`;
-    const text = `Weekly attendance summary, ${range}${ST().org ? ' (' + ST().org + ')' : ''}\n\n${rows.map(r => `${r.name}: ${r.present} present, ${r.late} late, ${fmtD(r.leave)} leave, ${r.absent} absent, ${fmtH(r.hours)} h, ${fmtH(r.ot)} h overtime`).join('\n')}\n\nNeeds attention: ${flagged.length ? flagged.map(r => r.name + ' (' + r.flags.join(', ') + ')').join('; ') : 'none'}\nMissed clock-outs: ${missed}`;
-    return { html, text, subject: 'Weekly attendance summary · ' + range, rows };
+<p style="margin:20px 0 0;color:#5b6472;font-size:12px">Alert levels: below ${ST().alertRate}% attendance or ${ST().lateLimit}+ late arrivals in a month. Automatic message from ${esc(org)}.</p></div>`;
+    const text = `Weekly attendance summary — ${org}, ${range}\n\n${rows.map(r => `${r.name}: ${r.present} present, ${r.late} late, ${fmtD(r.leave)} leave, ${r.absent} absent, ${fmtH(r.hours)} h, ${fmtH(r.ot)} h overtime`).join('\n')}\n\nNeeds attention: ${flagged.length ? flagged.map(r => r.name + ' (' + r.flags.join(', ') + ')').join('; ') : 'none'}\nMissed clock-outs: ${missed}\n\nAutomatic message from ${org}.`;
+    return { html, text, subject: `${org}: Weekly attendance summary · ${range}`, rows };
   }
   function payrollCsv(ids, mk) {
     const rows = ids.map(id => personMonth(id, mk)).sort((a, b) => a.name.localeCompare(b.name));
