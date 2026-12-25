@@ -3,12 +3,12 @@
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib');
 const { makeCore, util: CU } = require('./public/core.js');
 const { kAdd } = CU;
-const U = require('./lib/util'), { UserErr, need, isDate, str, safeEq, cleanIp, ipAllowed } = U;
-const { applyDnsServers } = require('./database/connection');
+const U = require('./lib/util.js'), { UserErr, need, isDate, str, safeEq, cleanIp, ipAllowed } = U;
+const { applyDnsServers } = require('./database/connection.js');
 
 // ---------- config
 try { fs.readFileSync(path.join(__dirname, '.env'), 'utf8').split('\n').forEach(l => { const m = l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/); if (m && process.env[m[1]] == null) process.env[m[1]] = m[2].replace(/^["']|["']$/g, ''); }); } catch (e) { }
-const ENV = process.env, PORT = +ENV.PORT || 3000, HOST = ENV.HOST || '0.0.0.0', DATA = path.resolve(ENV.DATA_DIR || path.join(__dirname, 'data'));
+const ENV = process.env, PORT = +ENV.PORT || 3000, HOST = ENV.HOST || '0.0.0.0', DATA = path.resolve(ENV.DATA_DIR || (ENV.VERCEL ? '/tmp/data' : path.join(__dirname, 'data')));
 const X = {
   ENV, PORT, HOST, DATA, U, VERSION: '2.0.0',
   APP_URL: (ENV.APP_URL || '').replace(/\/$/, ''),
@@ -20,9 +20,21 @@ const X = {
 X.reg = (name, perm, fn) => { X.actions[name] = { perm, fn }; };
 Object.values(X.DIRS).concat([DATA]).forEach(d => fs.mkdirSync(d, { recursive: true }));
 
-require('./lib/store')(X);
+require('./lib/store.js')(X);
 X.C = makeCore({ getD: () => X.D, now: () => Date.now(), scopeIds: uid => X.scopeList(uid) });
-['perms', 'auth', 'mail', 'work', 'account', 'admin', 'reports', 'assistant', 'jobs', 'sso', 'perf', 'ops'].forEach(m => require('./lib/' + m)(X));
+// Explicit static imports so serverless bundlers (e.g. Vercel NFT/ncc) trace every module and its dependencies.
+require('./lib/perms.js')(X);
+require('./lib/auth.js')(X);
+require('./lib/mail.js')(X);
+require('./lib/work.js')(X);
+require('./lib/account.js')(X);
+require('./lib/admin.js')(X);
+require('./lib/reports.js')(X);
+require('./lib/assistant.js')(X);
+require('./lib/jobs.js')(X);
+require('./lib/sso.js')(X);
+require('./lib/perf.js')(X);
+require('./lib/ops.js')(X);
 const C = X.C, D = () => X.D, A = X.auth;
 
 // ---------- state sent to the browser
@@ -330,8 +342,21 @@ async function route(req, res) {
   }
 }
 
+let initPromise = null;
+function ensureReady() {
+  if (!initPromise) {
+    const dnsCfg = applyDnsServers(ENV);
+    if (dnsCfg.applied) console.log(`[dns] Using configured DNS servers: ${dnsCfg.servers.join(', ')}`);
+    initPromise = X.initStore().catch(err => {
+      initPromise = null;
+      throw err;
+    });
+  }
+  return initPromise;
+}
+
 const server = http.createServer((req, res) => {
-  route(req, res).catch(e => {
+  ensureReady().then(() => route(req, res)).catch(e => {
     const msg = X.conn ? X.conn.redactMongoUri(e && e.message ? e.message : e) : String(e && e.message || e);
     console.error('[server]', msg);
     try { send(req, res, 500, { error: 'Server error. Check the server log.' }); } catch (x) { }
@@ -354,9 +379,7 @@ process.on('SIGTERM', () => { shutdown(); });
 process.on('SIGINT', () => { shutdown(); });
 
 async function start() {
-  const dnsCfg = applyDnsServers(ENV);
-  if (dnsCfg.applied) console.log(`[dns] Using configured DNS servers: ${dnsCfg.servers.join(', ')}`);
-  await X.initStore();
+  await ensureReady();
   jobTimer = setInterval(X.jobs.tick, 60e3); jobTimer.unref();
   jobStartTimer = setTimeout(X.jobs.tick, 5e3); jobStartTimer.unref();
   await new Promise((resolve, reject) => {
