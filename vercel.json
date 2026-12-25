@@ -2,8 +2,16 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
-      "source": "/(.*)",
-      "destination": "/server.js"
+      "source": "/api/(.*)",
+      "destination": "/server.js?__vercel_path=/api/$1"
+    },
+    {
+      "source": "/healthz",
+      "destination": "/server.js?__vercel_path=/healthz"
+    },
+    {
+      "source": "/((?!server\\.js$).*)",
+      "destination": "/server.js?__vercel_path=/$1"
     }
   ],
   "functions": {

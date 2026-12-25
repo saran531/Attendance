@@ -150,8 +150,39 @@ async function loginCookies(req, u) {
 }
 const dayRange = (q, today) => { const from = isDate(q.get('from')) ? q.get('from') : kAdd(today, -30), to = isDate(q.get('to')) ? q.get('to') : today; need(to >= from && (Date.parse(to) - Date.parse(from)) / 864e5 <= 93, 'Use a range of up to 93 days.'); return [from, to]; };
 
+function resolveRequestUrl(req) {
+  const u = new URL(req.url || '/', 'http://x');
+  if (u.pathname === '/server.js' || u.pathname === '/server.cjs') {
+    const qp = u.searchParams.get('__vercel_path');
+    if (qp != null) {
+      u.searchParams.delete('__vercel_path');
+      const qi = qp.indexOf('?');
+      let p = qi >= 0 ? qp.slice(0, qi) : qp;
+      if (qi >= 0) {
+        const extra = new URLSearchParams(qp.slice(qi + 1));
+        for (const [k, v] of extra.entries()) {
+          if (!u.searchParams.has(k)) u.searchParams.append(k, v);
+        }
+      }
+      if (!p.startsWith('/')) p = '/' + p;
+      u.pathname = p;
+    } else {
+      const h = (req.headers && (req.headers['x-forwarded-uri'] || req.headers['x-original-url'] || req.headers['x-vercel-original-url'] || req.headers['x-matched-path'])) || '';
+      const hv = String(Array.isArray(h) ? h[0] : h).trim();
+      if (hv && hv !== '/server.js' && hv !== '/server.cjs') {
+        const hu = new URL(hv, 'http://x');
+        u.pathname = hu.pathname;
+        for (const [k, v] of hu.searchParams.entries()) {
+          if (!u.searchParams.has(k)) u.searchParams.append(k, v);
+        }
+      }
+    }
+  }
+  return u;
+}
+
 async function route(req, res) {
-  const url = new URL(req.url, 'http://x'), p = url.pathname, ip = ipOf(req);
+  const url = resolveRequestUrl(req), p = url.pathname, ip = ipOf(req);
   if (req.method === 'GET' && !p.startsWith('/api/') && p !== '/healthz') {
     const rel = p === '/' ? 'index.html' : decodeURIComponent(p).replace(/^\/+/, ''), f = path.resolve(PUB, rel);
     if (f.startsWith(PUB + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile() && MIME[path.extname(f).toLowerCase()]) return send(req, res, 200, fs.readFileSync(f), MIME[path.extname(f).toLowerCase()], { 'Cache-Control': 'no-cache' });
