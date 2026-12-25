@@ -137,8 +137,8 @@ function body(req, limit) {
   return new Promise((resolve, reject) => { let n = 0; const chunks = []; req.on('data', c => { n += c.length; if (n > limit) { reject(new UserErr('Request too large.')); req.destroy(); } else chunks.push(c); });
     req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch (e) { reject(new UserErr('Bad request.')); } }); req.on('error', reject); });
 }
-const ipOf = req => cleanIp((X.TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '');
-const isHttps = req => req.socket.encrypted || (X.TRUST_PROXY && req.headers['x-forwarded-proto'] === 'https');
+const ipOf = req => cleanIp((X.TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || (req.socket && req.socket.remoteAddress) || '');
+const isHttps = req => Boolean(req.socket && req.socket.encrypted) || (X.TRUST_PROXY && req.headers['x-forwarded-proto'] === 'https');
 const ck = (req, name, v, age) => `${name}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${isHttps(req) || ENV.COOKIE_SECURE === '1' ? '; Secure' : ''}`;
 const sessCookie = async (req, uid) => ck(req, 'att_sid', await A.newSession(uid, { ip: ipOf(req), ua: req.headers['user-agent'] }), Math.round(A.maxSessionMs() / 1000));
 const publicInfo = () => ({ auth: false, setup: !Object.keys(D().users).length, setupTokenRequired: !!String(ENV.SETUP_TOKEN || '').trim(), org: D().settings.org, logo: D().settings.logo, now: Date.now(), selfie: D().settings.selfie, geo: D().settings.geo, sso: X.sso.enabled() ? X.sso.name() : '', canReset: X.mailReady() && X.on('reset') });
@@ -355,31 +355,37 @@ function ensureReady() {
   return initPromise;
 }
 
-const server = http.createServer((req, res) => {
-  ensureReady().then(() => route(req, res)).catch(e => {
-    const msg = X.conn ? X.conn.redactMongoUri(e && e.message ? e.message : e) : String(e && e.message || e);
+async function handler(req, res) {
+  try {
+    await ensureReady();
+    await route(req, res);
+  } catch (e) {
+    const msg = X.conn ? X.conn.redactMongoUri(e && e.message ? e.message : e) : String(e && e.message || e).replace(/(mongodb(?:\+srv)?:\/\/)([^/@\s]+@)/gi, '$1***:***@');
     console.error('[server]', msg);
     try { send(req, res, 500, { error: 'Server error. Check the server log.' }); } catch (x) { }
-  });
-});
+  }
+}
 
-let jobTimer = null, jobStartTimer = null, shuttingDown = false;
+let server = null, jobTimer = null, jobStartTimer = null, shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   if (jobTimer) clearInterval(jobTimer);
   if (jobStartTimer) clearTimeout(jobStartTimer);
-  await new Promise(resolve => { try { server.close(() => resolve()); } catch (e) { resolve(); } setTimeout(resolve, 2000).unref(); });
+  await new Promise(resolve => {
+    if (!server) return resolve();
+    try { server.close(() => resolve()); } catch (e) { resolve(); }
+    setTimeout(resolve, 2000).unref();
+  });
   await X.flush();
   await X.auth.flushSessions();
   await X.closeDb();
   process.exit(0);
 }
-process.on('SIGTERM', () => { shutdown(); });
-process.on('SIGINT', () => { shutdown(); });
 
 async function start() {
   await ensureReady();
+  server = http.createServer(handler);
   jobTimer = setInterval(X.jobs.tick, 60e3); jobTimer.unref();
   jobStartTimer = setTimeout(X.jobs.tick, 5e3); jobStartTimer.unref();
   await new Promise((resolve, reject) => {
@@ -389,8 +395,14 @@ async function start() {
   console.log(`Attendance ${X.VERSION} running on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT} · db MongoDB (${X.conn.safeHostLabel()}) · data in ${DATA} · email ${X.mailReady() ? 'ready' : 'NOT set up'}${X.sso.enabled() ? ' · single sign-on on' : ''}`);
 }
 
-start().catch(err => {
-  const safe = err && err.message ? err.message.replace(/(mongodb(?:\+srv)?:\/\/)([^/@\s]+@)/gi, '$1***:***@') : String(err);
-  console.error('[startup]', safe);
-  process.exit(1);
-});
+if (require.main === module && !ENV.VERCEL) {
+  process.on('SIGTERM', () => { shutdown(); });
+  process.on('SIGINT', () => { shutdown(); });
+  start().catch(err => {
+    const safe = err && err.message ? err.message.replace(/(mongodb(?:\+srv)?:\/\/)([^/@\s]+@)/gi, '$1***:***@') : String(err);
+    console.error('[startup]', safe);
+    process.exit(1);
+  });
+}
+
+module.exports = handler;
